@@ -1,0 +1,7 @@
+{
+  "name": "piano-link-score-pipeline",
+  "private": true,
+  "type": "module",
+  "description": "Offline pipeline: licensed Humdrum scores -> Verovio MEI, note events and timemaps for Piano Link",
+  "dependencies": { "verovio": "6.4.1" }
+}

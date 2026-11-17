@@ -1,0 +1,15 @@
+CURRENT COMMAND: ./tests/playback/run.sh
+PASS 12491 assertions; codec and 6 virtual-clock playback scenarios
+EXIT: 0
+SOURCE SNAPSHOT:
+PlaybackController SHA256=8874aa51c95dee8b81ed91446c6a3176d3150ad4f4e5fb0f27f246e4fcb219a3
+BleMidiCodec SHA256=948ab274eaa12a01a66fdb1e100f212d9918d899532055537ce3d5e1f467a9dd
+
+REGRESSION NEGATIVE CONTROL: disposable PlaybackController.java changes finish(complete=true) from cleanupAfterSongDrain to immediate cleanupAndFinish, simulating pre-fix behavior. No application source edited.
+COMMAND: javac --release 17 [real parser/codec, disposable pre-fix controller, tests/playback Java stubs and harness]; java -cp TEMP/classes com.alittlewin.pianolink.PlaybackTest
+COMPILE EXIT: 0
+Exception in thread "main" java.lang.AssertionError: Natural end waits for both noteoffs and sustain acknowledgement
+	at com.alittlewin.pianolink.PlaybackTest.check(PlaybackTest.java:10)
+	at com.alittlewin.pianolink.PlaybackTest.main(PlaybackTest.java:117)
+REGRESSION EXIT: 1
+RESTORED STATUS: temporary pre-fix source removed automatically; app source unchanged. See README.md for test double assumptions and real-device gaps.

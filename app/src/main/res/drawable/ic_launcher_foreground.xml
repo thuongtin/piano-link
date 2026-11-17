@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Four white keys inside the 72dp safe zone -->
+    <path android:fillColor="#FBF8F1"
+        android:pathData="M32,36 h10.5 v36 h-8.5 a2,2 0 0 1 -2,-2 z M43.5,36 h10 v36 h-10 z M54.5,36 h10 v36 h-10 z M65.5,36 h10.5 v34 a2,2 0 0 1 -2,2 h-8.5 z" />
+    <!-- Black keys -->
+    <path android:fillColor="#14231A"
+        android:pathData="M39,36 h7 v21 h-7 z M50,36 h7 v21 h-7 z M62,36 h7 v21 h-7 z" />
+    <!-- Hand colours: right (blue) and left (orange) -->
+    <path android:fillColor="#5B9BFF" android:pathData="M32,30 h21.5 v3 h-21.5 z" />
+    <path android:fillColor="#FF9452" android:pathData="M54.5,30 h21.5 v3 h-21.5 z" />
+</vector>

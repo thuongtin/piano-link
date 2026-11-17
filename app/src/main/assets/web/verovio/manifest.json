@@ -1,0 +1,18 @@
+{
+ "package": "verovio",
+ "version": "6.4.1",
+ "license": "LGPL-3.0-only",
+ "homepage": "https://www.verovio.org",
+ "files": {
+  "verovio-module-hum.js": {
+   "from": "dist/verovio-module-hum.mjs",
+   "bytes": 12992427,
+   "sha256": "74b5745a264540645327cac01b7178c957cb5f3c24d68e9aa773823ce6c88528"
+  },
+  "verovio.js": {
+   "from": "dist/verovio.mjs",
+   "bytes": 25815,
+   "sha256": "0659cecb1f4c70ab47773f51f4bfd30a7c17273a0b8075cb4dc6407974ad1338"
+  }
+ }
+}

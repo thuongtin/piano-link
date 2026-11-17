@@ -1,0 +1,23 @@
+!!!COM: Piano Link
+!!!OTL: Thể đảo hợp âm (tay phải)
+**kern	**fing	**kern	**fing
+*staff2	*staff2	*staff1	*staff1
+*	*below	*	*above
+*clefF4	*	*clefG2	*
+*k[]	*	*k[]	*
+*C:	*	*C:	*
+*M4/4	*	*M4/4	*
+*MM60	*	*MM60	*
+=1	=1	=1	=1
+1r	.	2c 2e 2g	1 3 5
+.	.	2e 2g 2cc	1 2 5
+=2	=2	=2	=2
+1r	.	2g 2cc 2ee	1 3 5
+.	.	2cc 2ee 2gg	1 3 5
+=3	=3	=3	=3
+1r	.	2g 2cc 2ee	1 3 5
+.	.	2e 2g 2cc	1 2 5
+=4	=4	=4	=4
+1r	.	1c 1e 1g	1 3 5
+==	==	==	==
+*-	*-	*-	*-

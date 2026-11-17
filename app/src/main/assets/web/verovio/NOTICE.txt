@@ -1,0 +1,7 @@
+Verovio 6.4.1 (build fbe8f46), music notation engraving library.
+Copyright (c) Authors and Contributors, RISM Digital Center.
+Licensed under the GNU Lesser General Public License v3.0 only (LGPL-3.0-only):
+https://www.gnu.org/licenses/lgpl-3.0.html
+Source code: https://github.com/rism-digital/verovio (npm package "verovio" 6.4.1).
+The files in this folder are the unmodified npm build (dist/verovio-module-hum.mjs and
+dist/verovio.mjs), renamed to .js. See manifest.json for byte sizes and SHA-256 hashes.
