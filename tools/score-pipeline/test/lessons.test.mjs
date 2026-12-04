@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { key, degree, midi, pitch, voice, toHumdrum, fingerForId, scaleFingering, SCALE_THUMBS, chromaticFinger, transposePitch, keyName } from '../lessons-lib.mjs';
+import { STAGES } from '../lessons-content.mjs';
 
 function fingering(tonic, mode, hand, octaves = 1) {
   const k = key(tonic, mode);
@@ -78,4 +79,84 @@ test('layout rejects broken bars', () => {
   assert.throws(() => toHumdrum({ title: 'T', k: key('c'), meter: '3/4', bpm: 60, rh: voice('4c4 d4'), lh: null }), /incomplete/);
   assert.throws(() => toHumdrum({ title: 'T', k: key('c'), meter: '4/4', bpm: 60, rh: voice('4c4 d4 | e4 f4'), lh: null }), /bar check/);
   assert.throws(() => voice('c4'), /no duration/);
+});
+
+test('slurs: single notes, beams, chords, adjacent/elided slurs and validation', () => {
+  const h = toHumdrum({
+    title: 'Slurs', k: key('g'), meter: '4/4', bpm: 64,
+    rh: voice('(4.b4:3 8c5:4 4g4:1) (b4:3 | 2g4+b4:13 2a4+c5:24) |'),
+    lh: voice('(8c4:2 b3:3 c4:2 d4:1) 2b3:3 | (2g3+b3:53 2a3+c4:42) |'),
+  });
+  const lines = h.kern.split('\n');
+  assert.ok(lines.includes('(8cL\t2\t(4.b\t3'), 'simultaneous beamed LH and dotted RH slur openings');
+  assert.ok(lines.includes('8dJ)\t1\t8cc\t4'), 'beamed LH slur closing');
+  assert.ok(lines.includes('2B\t3\t4g)\t1'), 'RH slur closing');
+  assert.ok(lines.includes('.\t.\t(4b\t3'), 'RH slur opening carrying over previous duration');
+  assert.ok(lines.includes('(2G 2B\t3 5\t2g 2b\t1 3'), 'chord slur opening on first note of chord');
+  assert.ok(lines.includes('2A 2c)\t2 4\t2a 2cc)\t2 4'), 'chord slur closing on last note of chord');
+  const first = lines.findIndex(l => l.startsWith('(8cL\t2\t(4.b\t3'));
+  assert.equal(fingerForId(`note-L${first + 1}F1`, h.fingerAt), 2);
+  assert.equal(fingerForId(`note-L${first + 1}F3`, h.fingerAt), 3);
+
+  // Elided slur: one note closes the current slur and opens the next.
+  const elided = toHumdrum({ title: 'E', k: key('c'), meter: '4/4', bpm: 60, rh: voice('(4c4:1 (d4:2) 2e4:3) |'), lh: null });
+  assert.ok(elided.kern.includes('(4d)'));
+
+  // Validation errors.
+  assert.throws(() => voice('(4r'), /slur on rest/);
+  assert.throws(() => voice('4r)'), /slur on rest/);
+  assert.throws(() => voice('4r:1'), /finger on rest/);
+  assert.throws(() => toHumdrum({ title: 'T', k: key('c'), meter: '4/4', bpm: 60, rh: voice('(4c4) 4d4 2e4 |'), lh: null }), /without open slur/);
+  assert.throws(() => toHumdrum({ title: 'T', k: key('c'), meter: '4/4', bpm: 60, rh: voice('4c4) 4d4 2e4 |'), lh: null }), /without open slur/);
+  assert.throws(() => toHumdrum({ title: 'T', k: key('c'), meter: '4/4', bpm: 60, rh: voice('(4c4 4d4 2e4 |'), lh: null }), /unclosed slur/);
+});
+
+test('bridge-chant-du-soir: 11 bars, G major F#3, fingering and slurs', () => {
+  const bridge = STAGES.find(s => s.id === 'bridge');
+  const lesson = bridge?.lessons.find(l => l.id === 'bridge-chant-du-soir');
+  assert.ok(lesson, 'bridge-chant-du-soir in bridge stage');
+  assert.equal(lesson.k.tonic, 'g');
+  assert.equal(lesson.meter, '4/4');
+  assert.equal(lesson.bpm, 64);
+
+  const h = toHumdrum(lesson);
+  assert.equal(h.bars, 11);
+  assert.equal(h.hands, 'both');
+
+  const events = (list) => list.filter(e => !e.bar);
+  const rh = events(lesson.rh), lh = events(lesson.lh);
+  assert.equal(rh.length, 52);
+  assert.equal(lh.length, 51);
+
+  const rhFinger = { 67: 1, 69: 2, 71: 3, 72: 4, 74: 5 };
+  const lhFinger = { 54: 5, 55: 5, 57: 4, 59: 3, 60: 2, 62: 1 };
+  for (const e of rh) {
+    assert.equal(e.pitches.length, 1);
+    assert.deepEqual(e.fingers, [rhFinger[midi(e.pitches[0])]]);
+  }
+  const fs3Ticks = [];
+  let lhTick = 0;
+  for (const e of lh) {
+    assert.equal(e.pitches.length, 1);
+    const p = midi(e.pitches[0]);
+    assert.notEqual(p, 53, 'F3 natural must not appear');
+    if (p === 54) fs3Ticks.push(`M${Math.floor(lhTick / 384) + 1}.${(lhTick % 384) / 96 + 1}`);
+    assert.deepEqual(e.fingers, [lhFinger[p]]);
+    lhTick += e.ticks;
+  }
+  assert.deepEqual(fs3Ticks, ['M1.3', 'M4.1', 'M4.4', 'M5.3', 'M7.3']);
+
+  const slurSpans = (list) => {
+    const spans = [], stack = [];
+    let tick = 0;
+    const pos = (t) => `M${Math.floor(t / 384) + 1}.${(t % 384) / 96 + 1}`;
+    for (const e of list) {
+      for (let i = 0; i < (e.slurClose || 0); i++) spans.push(`${stack.pop()}->${pos(tick)}`);
+      for (let i = 0; i < (e.slurOpen || 0); i++) stack.push(pos(tick));
+      tick += e.ticks;
+    }
+    return spans;
+  };
+  assert.deepEqual(slurSpans(rh), ['M1.1->M2.3', 'M3.1->M4.3', 'M5.1->M6.3', 'M7.1->M8.3', 'M8.4->M9.3', 'M9.4.5->M11.3']);
+  assert.deepEqual(slurSpans(lh), ['M4.1->M4.4.5', 'M8.1->M8.3', 'M8.4->M9.3', 'M9.4->M11.3']);
 });
