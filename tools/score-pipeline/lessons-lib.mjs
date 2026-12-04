@@ -79,29 +79,41 @@ export function recipTicks(recip) {
 }
 
 /** One event of a voice: a note, a chord or a rest. */
-export function note(recip, pitches, fingers = []) {
+export function note(recip, pitches, fingers = [], { slurOpen = 0, slurClose = 0 } = {}) {
   const list = Array.isArray(pitches) ? pitches : [pitches];
   if (fingers.length && fingers.length !== list.length) throw new Error('finger count does not match chord size');
   for (const f of fingers) if (!(f >= 1 && f <= 5)) throw new Error(`bad finger ${f}`);
-  return { ticks: recipTicks(recip), pitches: list, fingers };
+  if (!Number.isInteger(slurOpen) || slurOpen < 0 || !Number.isInteger(slurClose) || slurClose < 0) {
+    throw new Error(`bad slur count (${slurOpen}, ${slurClose})`);
+  }
+  return { ticks: recipTicks(recip), pitches: list, fingers, slurOpen, slurClose };
 }
-export const rest = (recip) => ({ ticks: recipTicks(recip), pitches: [], fingers: [] });
+export const rest = (recip) => ({ ticks: recipTicks(recip), pitches: [], fingers: [], slurOpen: 0, slurClose: 0 });
 
 /**
- * Voice shorthand: "4c4:1 d4:2 2e4+g4:13 4r |". The duration carries over until
- * changed, fingers are one digit per chord note, "|" is an optional bar check.
+ * Voice shorthand: "4c4:1 d4:2 (2e4+g4:13 2f4+a4:24) 4r |". The duration carries over until
+ * changed, fingers are one digit per chord note, "(" and ")" open and close slurs,
+ * and "|" is an optional bar check.
  */
 export function voice(text) {
   const out = [];
   let recip = null;
   for (const tok of text.trim().split(/\s+/)) {
     if (tok === '|') { out.push({ bar: true }); continue; }
-    const m = /^(\d+\.*)?(r|[a-g](?:#{1,2}|b{1,2})?\d(?:\+[a-g](?:#{1,2}|b{1,2})?\d)*)(?::([1-5]+))?$/.exec(tok);
+    const m = /^(\(*)(\d+\.*)?(r|[a-g](?:#{1,2}|b{1,2})?\d(?:\+[a-g](?:#{1,2}|b{1,2})?\d)*)(?::([1-5]+))?(\)*)$/.exec(tok);
     if (!m) throw new Error(`bad token "${tok}"`);
-    if (m[1]) recip = m[1];
+    if (m[2]) recip = m[2];
     if (!recip) throw new Error(`no duration before "${tok}"`);
-    if (m[2] === 'r') { out.push(rest(recip)); continue; }
-    out.push(note(recip, m[2].split('+').map(pitch), m[3] ? [...m[3]].map(Number) : []));
+    if (m[3] === 'r') {
+      if (m[1] || m[5]) throw new Error(`slur on rest "${tok}"`);
+      if (m[4]) throw new Error(`finger on rest "${tok}"`);
+      out.push(rest(recip));
+      continue;
+    }
+    out.push(note(recip, m[3].split('+').map(pitch), m[4] ? [...m[4]].map(Number) : [], {
+      slurOpen: m[1].length,
+      slurClose: m[5].length,
+    }));
   }
   return out;
 }
@@ -111,18 +123,25 @@ export function meterTicks(meter) {
   return { bar: (n * 4 * TICKS) / d, beat: d === 8 && n % 3 === 0 ? (3 * TICKS) / 2 : d === 8 ? (n * TICKS) / 2 : TICKS };
 }
 
-/** Places events on the bar grid; validates bar checks and that nothing crosses a barline. */
+/** Places events on the bar grid; validates bar checks, slurs and that nothing crosses a barline. */
 function layout(events, meter, label) {
   const { bar, beat } = meterTicks(meter);
   const placed = [];
   let t = 0;
+  let slurDepth = 0;
   for (const e of events) {
     if (e.bar) { if (t % bar !== 0) throw new Error(`${label}: bar check fails at tick ${t} (bar ${Math.floor(t / bar) + 1})`); continue; }
-    if (Math.floor(t / bar) !== Math.floor((t + e.ticks - 1) / bar)) throw new Error(`${label}: event crosses a barline in bar ${Math.floor(t / bar) + 1}`);
+    const barNum = Math.floor(t / bar) + 1;
+    if (Math.floor(t / bar) !== Math.floor((t + e.ticks - 1) / bar)) throw new Error(`${label}: event crosses a barline in bar ${barNum}`);
+    const open = e.slurOpen || 0, close = e.slurClose || 0;
+    if (!e.pitches.length && (open || close)) throw new Error(`${label}: slur on rest in bar ${barNum}`);
+    if (close > slurDepth) throw new Error(`${label}: unexpected ")" without open slur in bar ${barNum}`);
+    slurDepth = slurDepth - close + open;
     placed.push({ ...e, at: t, beam: '' });
     t += e.ticks;
   }
   if (t % bar !== 0) throw new Error(`${label}: last bar is incomplete (${t % bar} of ${bar} ticks)`);
+  if (slurDepth !== 0) throw new Error(`${label}: unclosed slur (${slurDepth} remaining)`);
   // Beam runs of flagged notes inside one beat.
   let run = [];
   const flush = () => { if (run.length > 1) { run[0].beam = 'L'; run[run.length - 1].beam = 'J'; } run = []; };
@@ -160,7 +179,7 @@ export function toHumdrum({ title, k, meter, bpm, rh, lh, clefs = {} }) {
   if (!R && !L) throw new Error('lesson has no notes');
   if (R && L && R.total !== L.total) throw new Error(`hands differ in length (RH ${R.total / bar} bars, LH ${L.total / bar} bars)`);
   const total = (R || L).total;
-  const fill = () => { const out = []; for (let t = 0; t < total; t += bar) out.push({ ticks: bar, pitches: [], fingers: [], at: t, beam: '' }); return out; };
+  const fill = () => { const out = []; for (let t = 0; t < total; t += bar) out.push({ ticks: bar, pitches: [], fingers: [], slurOpen: 0, slurClose: 0, at: t, beam: '' }); return out; };
   const right = R ? R.placed : fill();
   const left = L ? L.placed : fill();
   const lines = [`!!!COM: Piano Link`, `!!!OTL: ${title}`];
@@ -177,7 +196,10 @@ export function toHumdrum({ title, k, meter, bpm, rh, lh, clefs = {} }) {
   const token = (e) => {
     const recip = RECIP.get(e.ticks);
     if (!e.pitches.length) return `${recip}r`;
-    return e.pitches.map((p, i) => `${recip}${kernPitch(p, k)}${i === 0 ? e.beam : ''}`).join(' ');
+    const open = '('.repeat(e.slurOpen || 0);
+    const close = ')'.repeat(e.slurClose || 0);
+    const last = e.pitches.length - 1;
+    return e.pitches.map((p, i) => `${i === 0 ? open : ''}${recip}${kernPitch(p, k)}${i === 0 ? e.beam : ''}${i === last ? close : ''}`).join(' ');
   };
   const starts = [...new Set([...right, ...left].map(e => e.at))].sort((a, b) => a - b);
   const byAt = (list) => new Map(list.map(e => [e.at, e]));
