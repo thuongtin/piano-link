@@ -106,8 +106,8 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
             onShowPlayer = { screen = Screen.PLAYER },
             onOpenFile = { openDocument.launch(arrayOf("audio/midi", "audio/x-midi", "audio/mid", "application/x-midi", "application/octet-stream")) },
             onAbout = { screen = Screen.ABOUT },
-            onLive = { screen = Screen.LIVE },
-            onLearn = { screen = Screen.LEARN },
+            onLive = { vm.cancelQueueGap(); screen = Screen.LIVE },
+            onLearn = { vm.cancelQueueGap(); screen = Screen.LEARN },
         )
         Screen.PLAYER -> PlayerScreen(vm = vm, host = host, onConnect = connect, onBack = leavePlayer)
         Screen.LEARN -> LearnScreen(vm = vm, onConnect = connect, onOpen = { vm.openLesson(it); screen = Screen.PLAYER }, onBack = { screen = Screen.LIBRARY })

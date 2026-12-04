@@ -78,19 +78,27 @@ class PlaybackService : Service() {
         runCatching {
             startForeground(NOTIFICATION_ID, buildNotification(now), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             shownKey = now?.let(::notificationKey)
-        }.onFailure { Log.w(TAG, "startForeground failed: ${it.javaClass.simpleName}") }
-        if (now == null || now.mode == TransportMode.IDLE) shutdown()
+            PlaybackBridge.markServiceRunning(true)
+        }.onFailure {
+            PlaybackBridge.markServiceRunning(false)
+            Log.w(TAG, "startForeground failed: ${it.javaClass.simpleName}")
+        }
+        if (now == null || now.mode == TransportMode.IDLE) {
+            if (PlaybackBridge.tryStopService()) shutdown()
+        }
         return START_NOT_STICKY
     }
 
     /** Swiping the app away from Recents stops the piece (Note Off + pedal release) instead of leaving it orphaned. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         PlaybackBridge.commands?.stop()
+        PlaybackBridge.markServiceRunning(false)
         shutdown()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        PlaybackBridge.markServiceRunning(false)
         scope.cancel()
         if (wakeLock.isHeld) wakeLock.release()
         session.isActive = false
@@ -101,10 +109,15 @@ class PlaybackService : Service() {
     private fun mode() = PlaybackBridge.nowPlaying.value?.mode ?: TransportMode.IDLE
 
     private fun render(now: PlaybackBridge.NowPlaying?) {
-        if (now == null || now.mode == TransportMode.IDLE) { shutdown(); return }
+        if (now == null || now.mode == TransportMode.IDLE) {
+            if (PlaybackBridge.tryStopService()) shutdown()
+            return
+        }
         if (now.mode == TransportMode.PLAYING) {
             val remainingMs = (now.durationUs - now.positionUs).coerceAtLeast(0) / 1000 * 1000 / now.speedPermille.coerceAtLeast(1)
             wakeLock.acquire((remainingMs + WAKE_MARGIN_MS).coerceAtMost(WAKE_MAX_MS))
+        } else if (now.waitingNext) {
+            wakeLock.acquire(WAKE_MARGIN_MS)
         } else if (wakeLock.isHeld) {
             wakeLock.release()
         }
@@ -144,10 +157,11 @@ class PlaybackService : Service() {
         return drift < 0 || drift > SEEK_JUMP_US
     }
 
-    private fun notificationKey(now: PlaybackBridge.NowPlaying) = listOf(now.id, now.mode, now.queueLabel, now.hasNext)
+    private fun notificationKey(now: PlaybackBridge.NowPlaying) = listOf(now.id, now.mode, now.queueLabel, now.hasNext, now.waitingNext)
 
     private fun buildNotification(now: PlaybackBridge.NowPlaying?): Notification {
         val playing = now?.mode == TransportMode.PLAYING
+        val waiting = now?.waitingNext == true
         val toggle = Notification.Action.Builder(
             Icon.createWithResource(this, if (playing) R.drawable.ic_stat_pause else R.drawable.ic_stat_play),
             if (playing) "Tạm dừng" else "Phát",
@@ -157,14 +171,19 @@ class PlaybackService : Service() {
         val next = if (now?.hasNext == true)
             Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_next), "Bài tiếp", serviceIntent(ACTION_NEXT, 3)).build()
         else null
-        val state = if (now == null) "Đang dừng" else if (playing) "Đang phát trên FP-30" else "Đã tạm dừng"
+        val state = when {
+            now == null -> "Đang dừng"
+            waiting -> "Chờ bài tiếp"
+            playing -> "Đang phát trên FP-30"
+            else -> "Đã tạm dừng"
+        }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_music)
             .setContentTitle(now?.title ?: "Piano Link")
             .setContentText(now?.queueLabel?.let { "$state · $it" } ?: state)
             .setSubText(now?.subtitle?.takeIf { it.isNotBlank() })
             .setContentIntent(openAppIntent())
-            .setOngoing(playing)
+            .setOngoing(playing || waiting)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
