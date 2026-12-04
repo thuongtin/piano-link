@@ -2,6 +2,7 @@ package com.alittlewin.pianolink.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
@@ -108,6 +111,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.app.ConnectionState
 import com.alittlewin.pianolink.app.PianoViewModel
 import com.alittlewin.pianolink.app.TransportMode
+import com.alittlewin.pianolink.learn.Curriculum
+import com.alittlewin.pianolink.learn.LearnFilter
+import com.alittlewin.pianolink.learn.Lesson
+import com.alittlewin.pianolink.learn.LessonEntry
 import com.alittlewin.pianolink.library.Density
 import com.alittlewin.pianolink.library.DurationBucket
 import com.alittlewin.pianolink.library.LibraryCollection
@@ -122,20 +129,25 @@ fun LibraryScreen(
     vm: PianoViewModel,
     onConnect: () -> Unit,
     onOpen: (Piece) -> Unit,
+    onOpenLesson: (Lesson) -> Unit,
     onPlayAll: (pieces: List<Piece>, shuffle: Boolean, title: String) -> Unit,
     onShowPlayer: () -> Unit,
     onOpenFile: () -> Unit,
     onAbout: () -> Unit,
     onLive: () -> Unit,
     onLearn: () -> Unit,
+    onLearnWithQuery: (String) -> Unit,
 ) {
     val all by vm.pieces.collectAsStateWithLifecycle()
     val visible by vm.visible.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val lessonEntries by vm.lessonEntries.collectAsStateWithLifecycle()
+    val stars by vm.stars.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val catalogError by vm.catalogError.collectAsStateWithLifecycle()
+    val matchingLessons = remember(lessonEntries, filter.query) { LearnFilter.search(lessonEntries, filter.query) }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
@@ -157,6 +169,7 @@ fun LibraryScreen(
                         Text(
                             when {
                                 all.isEmpty() -> "Đang tải thư viện…"
+                                matchingLessons.isNotEmpty() -> "${visible.size} bản nhạc · ${matchingLessons.size} bài học"
                                 visible.size != all.size -> "Đang hiện ${visible.size} / ${all.size} bản nhạc"
                                 else -> "${all.size} bản nhạc · phát trên Roland FP-30"
                             },
@@ -228,7 +241,7 @@ fun LibraryScreen(
                     }
                 }
                 catalogError?.let { ErrorBanner(it) }
-                if (all.isNotEmpty() && visible.isEmpty()) {
+                if (all.isNotEmpty() && visible.isEmpty() && matchingLessons.isEmpty()) {
                     EmptyResult { vm.updateFilter { LibraryFilter(sort = it.sort) } }
                 }
                 if (visible.isNotEmpty() && (filter.activeCount > 0 || filter.query.isNotBlank())) {
@@ -244,6 +257,27 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
+                    if (matchingLessons.isNotEmpty()) {
+                        item(key = "section:learn_matches", span = { GridItemSpan(maxLineSpan) }) {
+                            CourseMatchesCard(
+                                matches = matchingLessons,
+                                stars = stars,
+                                onOpenLesson = {
+                                    keyboard?.hide(); focus.clearFocus()
+                                    onOpenLesson(it)
+                                },
+                                onSeeAll = {
+                                    keyboard?.hide(); focus.clearFocus()
+                                    onLearnWithQuery(filter.query)
+                                },
+                            )
+                        }
+                    }
+                    if (all.isNotEmpty() && visible.isEmpty() && matchingLessons.isNotEmpty()) {
+                        item(key = "section:library_empty", span = { GridItemSpan(maxLineSpan) }) {
+                            LibraryEmptyWithLessons { vm.updateFilter { LibraryFilter(sort = it.sort) } }
+                        }
+                    }
                     if (filter.sort == SortOrder.COMPOSER) {
                         visible.groupBy { it.composer }.forEach { (composer, pieces) ->
                             stickyHeader(key = "h:$composer") { ComposerHeader(composer, pieces.size) }
@@ -316,7 +350,13 @@ private fun androidx.compose.foundation.layout.RowScope.FilterControls(
 
 /** Compact one-line search box (44 dp); the placeholder never wraps. */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Tìm bài, tác giả, K. 331…",
+    description: String = "Tìm kiếm bản nhạc",
+) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -326,7 +366,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mod
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
-                    Text("Tìm bài, tác giả, K. 331…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
+                    Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
@@ -337,10 +377,10 @@ private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mod
                     cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tìm kiếm bản nhạc" },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
                 )
             }
-            if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, Modifier.size(40.dp)) {
+            if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, Modifier.size(44.dp)) {
                 Icon(Icons.Rounded.Close, "Xóa tìm kiếm", Modifier.size(20.dp))
             }
         }
@@ -596,6 +636,112 @@ private fun PlayAllBar(title: String, count: Int, onPlay: () -> Unit, onShuffle:
             Spacer(Modifier.width(6.dp))
             Text("Ngẫu nhiên", maxLines = 1)
         }
+    }
+}
+
+private const val MAX_LIBRARY_LESSON_PREVIEW = 5
+
+/** Matching course lessons surfaced inside Library search so learners can jump straight in. */
+@Composable
+private fun CourseMatchesCard(
+    matches: List<LessonEntry>,
+    stars: Map<String, Int>,
+    onOpenLesson: (Lesson) -> Unit,
+    onSeeAll: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = colors.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(1.dp, colors.primary.copy(alpha = 0.25f), shape),
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.School, null, Modifier.size(18.dp), tint = colors.primary)
+                Text(
+                    "Trong Khóa học (Học đàn)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Tag("${matches.size} bài", strong = true)
+                if (matches.size <= MAX_LIBRARY_LESSON_PREVIEW) {
+                    TextButton(onClick = onSeeAll, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text("Mở Học đàn", maxLines = 1)
+                    }
+                }
+            }
+            matches.take(MAX_LIBRARY_LESSON_PREVIEW).forEach { entry ->
+                val earned = stars[entry.lesson.id] ?: 0
+                val learnt = Curriculum.learnt(earned)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenLesson(entry.lesson) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .background(if (learnt) colors.primary else colors.surfaceContainerHighest, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            learnt -> Icon(Icons.Rounded.Check, "Đã đạt", Modifier.size(16.dp), tint = colors.onPrimary)
+                            entry.lesson.isLibraryPiece -> Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                            else -> Text("${entry.number}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(
+                            entry.lesson.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${entry.stageLabel} · ${entry.lesson.metaLine()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (earned > 0) Stars(earned, Modifier.padding(end = 4.dp), size = 14.dp)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                }
+            }
+            if (matches.size > MAX_LIBRARY_LESSON_PREVIEW) {
+                HorizontalDivider(Modifier.padding(top = 4.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+                TextButton(onClick = onSeeAll, modifier = Modifier.fillMaxWidth()) {
+                    Text("Xem tất cả ${matches.size} bài trong Học đàn")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryEmptyWithLessons(onClear: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Không có bản nhạc nào khớp trong Thư viện.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onClear) { Text("Xóa tìm kiếm và bộ lọc") }
     }
 }
 

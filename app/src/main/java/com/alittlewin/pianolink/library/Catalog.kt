@@ -3,6 +3,7 @@ package com.alittlewin.pianolink.library
 import android.content.res.AssetManager
 import com.alittlewin.pianolink.midi.MidiFile
 import java.text.Normalizer
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -101,9 +102,15 @@ enum class Density(val label: String) {
     }
 }
 
+private val DIACRITICS = Regex("\\p{Mn}+")
+
 /** Lowercase, diacritics removed, so "mozart" matches "Mozart" and "muller" matches "Müller". */
 fun fold(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace('đ', 'd').replace('Đ', 'D').lowercase()
+    Normalizer.normalize(text, Normalizer.Form.NFD)
+        .replace(DIACRITICS, "")
+        .replace('đ', 'd')
+        .replace('Đ', 'D')
+        .lowercase(Locale.ROOT)
 
 object CatalogLoader {
     const val ROOT = "library"
