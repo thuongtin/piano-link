@@ -67,6 +67,7 @@ import com.alittlewin.pianolink.RolandParam
 import com.alittlewin.pianolink.app.CountIn
 import com.alittlewin.pianolink.app.PianoViewModel
 import com.alittlewin.pianolink.app.PlayerState
+import com.alittlewin.pianolink.learn.LearnFilter
 import com.alittlewin.pianolink.learn.LearnProgress
 import com.alittlewin.pianolink.learn.Lesson
 import com.alittlewin.pianolink.learn.LessonRef
@@ -99,7 +100,7 @@ fun Stars(count: Int, modifier: Modifier = Modifier, size: Dp = 18.dp) {
     }
 }
 
-fun lessonHandsLabel(hands: Int): String = when (hands) { 0b01 -> "Tay phải"; 0b10 -> "Tay trái"; else -> "Hai tay" }
+fun lessonHandsLabel(hands: Int): String = LearnFilter.handsLabel(hands)
 
 /** "Đô trưởng · 4/4 · 60 nhịp/phút · Tay phải"; library pieces have no fixed numbers here. */
 fun Lesson.metaLine(): String =

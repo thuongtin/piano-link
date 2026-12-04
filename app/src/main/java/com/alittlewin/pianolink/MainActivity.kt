@@ -61,6 +61,7 @@ private enum class Screen { LIBRARY, PLAYER, ABOUT, LIVE, LEARN }
 @Composable
 private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
     var screen by rememberSaveable { mutableStateOf(Screen.LIBRARY) }
+    var playerReturnScreen by rememberSaveable { mutableStateOf(Screen.LIBRARY) }
     val player by vm.player.collectAsStateWithLifecycle()
     val metronome by vm.metronome.state.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -74,7 +75,7 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
         else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { vm.importDocument(uri); screen = Screen.PLAYER }
+        if (uri != null) { vm.importDocument(uri); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER }
     }
     LaunchedEffect(Unit) { connect() }
 
@@ -93,24 +94,31 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
         onDispose { }
     }
 
-    // A piece opened from "Học đàn" goes back to the course, everything else to the library.
-    val leavePlayer = { screen = if (player.lesson != null) Screen.LEARN else Screen.LIBRARY }
+    // Return to whichever screen opened the player (Learn vs Library, including course search results).
+    val leavePlayer = { screen = playerReturnScreen }
     BackHandler(enabled = screen != Screen.LIBRARY) { if (screen == Screen.PLAYER) leavePlayer() else screen = Screen.LIBRARY }
 
     when (screen) {
         Screen.LIBRARY -> LibraryScreen(
             vm = vm,
             onConnect = connect,
-            onOpen = { vm.open(it); screen = Screen.PLAYER },
-            onPlayAll = { pieces, shuffle, title -> vm.playAll(pieces, shuffle, title); screen = Screen.PLAYER },
-            onShowPlayer = { screen = Screen.PLAYER },
+            onOpen = { vm.open(it); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
+            onOpenLesson = { vm.openLesson(it); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
+            onPlayAll = { pieces, shuffle, title -> vm.playAll(pieces, shuffle, title); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
+            onShowPlayer = { playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
             onOpenFile = { openDocument.launch(arrayOf("audio/midi", "audio/x-midi", "audio/mid", "application/x-midi", "application/octet-stream")) },
             onAbout = { screen = Screen.ABOUT },
             onLive = { vm.cancelQueueGap(); screen = Screen.LIVE },
             onLearn = { vm.cancelQueueGap(); screen = Screen.LEARN },
+            onLearnWithQuery = { query -> vm.cancelQueueGap(); vm.openLearnWithQuery(query); screen = Screen.LEARN },
         )
         Screen.PLAYER -> PlayerScreen(vm = vm, host = host, onConnect = connect, onBack = leavePlayer)
-        Screen.LEARN -> LearnScreen(vm = vm, onConnect = connect, onOpen = { vm.openLesson(it); screen = Screen.PLAYER }, onBack = { screen = Screen.LIBRARY })
+        Screen.LEARN -> LearnScreen(
+            vm = vm,
+            onConnect = connect,
+            onOpen = { vm.openLesson(it); playerReturnScreen = Screen.LEARN; screen = Screen.PLAYER },
+            onBack = { screen = Screen.LIBRARY },
+        )
         Screen.ABOUT -> AboutScreen(vm = vm, onBack = { screen = Screen.LIBRARY })
         Screen.LIVE -> LiveScreen(vm = vm, onConnect = connect, onBack = { screen = Screen.LIBRARY })
     }

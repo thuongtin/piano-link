@@ -66,6 +66,46 @@ class LearnProgress(context: Context, val profileId: String = LearnerProfiles.MA
         get() = prefs.getString(LAST, null)
         set(value) = prefs.edit { putString(LAST, value) }
 
+    /** Lessons pinned by this learner ("Bài đang tập"), newest pinned first. */
+    @Synchronized
+    fun pinnedLessons(): List<String> =
+        prefs.getString(PINNED, "")?.split(',')?.filter { it.isNotBlank() }?.distinct().orEmpty()
+
+    /** Pins or unpins [lessonId] for this learner; returns the updated ordered list. */
+    @Synchronized
+    fun setPinnedLesson(lessonId: String, pinned: Boolean): List<String> {
+        if (lessonId.isBlank()) return pinnedLessons()
+        val current = pinnedLessons()
+        val next = if (pinned) listOf(lessonId) + current.filter { it != lessonId } else current.filter { it != lessonId }
+        prefs.edit { putString(PINNED, next.joinToString(",")) }
+        return next
+    }
+
+    /** Atomically toggles the pinned state of [lessonId] for this learner. */
+    @Synchronized
+    fun togglePinnedLesson(lessonId: String): List<String> =
+        setPinnedLesson(lessonId, lessonId !in pinnedLessons())
+
+    /** Recently opened lessons for this learner (newest first, capped at [MAX_RECENT]). */
+    @Synchronized
+    fun recentLessons(): List<String> {
+        val raw = prefs.getString(RECENT, null)
+        if (raw != null) return raw.split(',').filter { it.isNotBlank() }.distinct().take(MAX_RECENT)
+        return listOfNotNull(lastLesson?.takeIf { it.isNotBlank() })
+    }
+
+    /** Records [lessonId] as the most recently opened lesson (also updates [lastLesson]). */
+    @Synchronized
+    fun touchRecentLesson(lessonId: String): List<String> {
+        if (lessonId.isBlank()) return recentLessons()
+        val next = (listOf(lessonId) + recentLessons().filter { it != lessonId }).take(MAX_RECENT)
+        prefs.edit {
+            putString(LAST, lessonId)
+            putString(RECENT, next.joinToString(","))
+        }
+        return next
+    }
+
     /** Click on every beat while a lesson plays. */
     var click: Boolean
         get() = prefs.getBoolean(CLICK, true)
@@ -78,9 +118,12 @@ class LearnProgress(context: Context, val profileId: String = LearnerProfiles.MA
 
     companion object {
         const val MAX_STARS = 3
+        const val MAX_RECENT = 8
         private const val STAR = "star:"
         private const val STEPS = "steps:"
         private const val LAST = "last"
+        private const val PINNED = "pinned"
+        private const val RECENT = "recent"
         private const val CLICK = "click"
         private const val COUNT_IN = "count_in"
         private const val REVIEW = "review:"

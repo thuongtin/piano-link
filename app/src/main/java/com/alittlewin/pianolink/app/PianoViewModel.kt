@@ -15,10 +15,12 @@ import com.alittlewin.pianolink.input.LiveInput
 import com.alittlewin.pianolink.learn.BeatGrid
 import com.alittlewin.pianolink.learn.ClickPlayer
 import com.alittlewin.pianolink.learn.Curriculum
+import com.alittlewin.pianolink.learn.LearnFilter
 import com.alittlewin.pianolink.learn.LearnProgress
 import com.alittlewin.pianolink.learn.Learner
 import com.alittlewin.pianolink.learn.LearnerProfiles
 import com.alittlewin.pianolink.learn.Lesson
+import com.alittlewin.pianolink.learn.LessonEntry
 import com.alittlewin.pianolink.learn.LessonRef
 import com.alittlewin.pianolink.learn.LessonStep
 import com.alittlewin.pianolink.learn.LessonSteps
@@ -54,6 +56,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -224,6 +227,17 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var learn = LearnProgress(app, profiles.currentId)
     private val _stages = MutableStateFlow<List<Stage>>(emptyList())
     val stages: StateFlow<List<Stage>> = _stages.asStateFlow()
+    /** Flattened, pre-indexed course lessons for instant search across Learn and Library screens. */
+    val lessonEntries: StateFlow<List<LessonEntry>> = _stages.map(LearnFilter::index)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val _learnFilter = MutableStateFlow(LearnFilter())
+    val learnFilter: StateFlow<LearnFilter> = _learnFilter.asStateFlow()
+    private val _pinnedLessons = MutableStateFlow(learn.pinnedLessons())
+    /** Lesson ids pinned by the current learner, newest pinned first. */
+    val pinnedLessons: StateFlow<List<String>> = _pinnedLessons.asStateFlow()
+    private val _recentLessons = MutableStateFlow(learn.recentLessons())
+    /** Recently opened lesson ids for the current learner, newest first. */
+    val recentLessons: StateFlow<List<String>> = _recentLessons.asStateFlow()
     private val _stars = MutableStateFlow(learn.stars())
     val stars: StateFlow<Map<String, Int>> = _stars.asStateFlow()
     private val _steps = MutableStateFlow(learn.steps())
@@ -234,7 +248,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     val reviews: StateFlow<List<Review>> = _reviews.asStateFlow()
     private val _lessonAward = MutableStateFlow<LessonAward?>(null)
     val lessonAward: StateFlow<LessonAward?> = _lessonAward.asStateFlow()
-    val lastLessonId: String? get() = learn.lastLesson
+    val lastLessonId: String? get() = activeLearnProgress().lastLesson
     private val click = ClickPlayer()
     /** Free metronome on this device's speaker; independent of the piano. */
     val metronome = Metronome(click)
@@ -479,6 +493,23 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     fun updateFilter(transform: (LibraryFilter) -> LibraryFilter) = filter.update(transform)
     fun toggleFavorite(id: String) { _favorites.value = prefs.setFavorite(id, id !in _favorites.value) }
 
+    // ---- Learn search, pins and recents ----
+    private fun activeLearnProgress(): LearnProgress {
+        val id = profiles.currentId
+        return learn.takeIf { it.profileId == id } ?: LearnProgress(getApplication(), id)
+    }
+
+    fun updateLearnFilter(transform: (LearnFilter) -> LearnFilter) = _learnFilter.update(transform)
+
+    fun clearLearnFilter() { _learnFilter.value = LearnFilter() }
+
+    /** Opens "Học đàn" prefilled with a text query (clearing other filters so every match is visible). */
+    fun openLearnWithQuery(query: String) { _learnFilter.value = LearnFilter(query = query.trim()) }
+
+    fun togglePinLesson(lessonId: String) {
+        _pinnedLessons.value = activeLearnProgress().togglePinnedLesson(lessonId)
+    }
+
     // ---- Loading ----
     fun open(piece: Piece) {
         if (_queue.value?.currentId != piece.id) clearQueue()
@@ -497,10 +528,11 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         val piece = if (lesson.libraryId != null) _pieces.value.firstOrNull { it.id == lesson.libraryId } ?: return
             else lesson.toPiece(ref.stage)
         clearQueue()
-        learn.lastLesson = lesson.id
+        val lp = activeLearnProgress()
+        _recentLessons.value = lp.touchRecentLesson(lesson.id)
         val current = _player.value
         if (current.loaded?.piece?.id == piece.id && current.loadingId == null) {
-            if (current.lesson?.lesson?.id != lesson.id) _player.update { it.copy(lesson = ref, click = learn.click) }
+            if (current.lesson?.lesson?.id != lesson.id) _player.update { it.copy(lesson = ref, click = lp.click && beatGrid != null) }
             return
         }
         load(piece, ::readPiece, lesson = ref)
@@ -1071,11 +1103,14 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         // After any result still being saved on the MIDI thread for the previous learner.
         controller.onMidiThread {
+            if (profiles.currentId != id) return@onMidiThread
             learn = LearnProgress(app, id)
             history = PracticeHistory(app, id)
             _stars.value = learn.stars()
             _steps.value = learn.steps()
             _reviews.value = learn.reviews()
+            _pinnedLessons.value = learn.pinnedLessons()
+            _recentLessons.value = learn.recentLessons()
             _countInEnabled.value = learn.countIn
             _lessonAward.value = null
             historyPieceId?.let { _practiceHistory.value = history.list(it) }
