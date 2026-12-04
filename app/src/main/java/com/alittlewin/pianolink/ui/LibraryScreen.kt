@@ -149,38 +149,17 @@ fun LibraryScreen(
     val player by vm.player.collectAsStateWithLifecycle()
     val catalogError by vm.catalogError.collectAsStateWithLifecycle()
     val pinnedSet = remember(pinnedLessons) { pinnedLessons.toSet() }
+    val piecesById = remember(all) { all.associateBy { it.id } }
     val isDefaultLibraryView = filter.query.isBlank() && filter.activeCount == 0
-    val hasNonSheetLibraryFilters = filter.composers.isNotEmpty() ||
-        filter.modes.isNotEmpty() ||
-        filter.durations.isNotEmpty() ||
-        filter.densities.isNotEmpty() ||
-        filter.licenses.isNotEmpty() ||
-        filter.moods.isNotEmpty() ||
-        filter.collections.isNotEmpty()
     val allFavoriteLessons = remember(lessonEntries, pinnedLessons) {
         LearnFilter.favorites(lessonEntries, pinnedLessons)
     }
-    val favoriteLessonsInFilter = remember(
-        lessonEntries,
-        pinnedLessons,
-        filter.query,
-        filter.favoritesOnly,
-        filter.sheetOnly,
-        hasNonSheetLibraryFilters,
-        all,
-    ) {
-        if (!filter.favoritesOnly || hasNonSheetLibraryFilters) {
+    val favoriteLessonsInFilter = remember(lessonEntries, pinnedLessons, filter, piecesById) {
+        if (!filter.favoritesOnly) {
             emptyList()
         } else {
-            val matched = LearnFilter.favorites(lessonEntries, pinnedLessons, filter.query)
-            if (!filter.sheetOnly) matched
-            else {
-                val sheetPieceIds = all.asSequence().filter { it.hasSheet }.mapTo(HashSet()) { it.id }
-                matched.filter { entry ->
-                    val libId = entry.lesson.libraryId
-                    if (libId != null) libId in sheetPieceIds else entry.lesson.scorePath != null
-                }
-            }
+            LearnFilter.favorites(lessonEntries, pinnedLessons, filter.query)
+                .filter { LearnFilter.matchesLibraryMetadata(it.lesson, filter, piecesById) }
         }
     }
     val matchingLessons = remember(lessonEntries, filter.query, filter.favoritesOnly) {
@@ -378,7 +357,7 @@ fun LibraryScreen(
         }
     }
 
-    if (showFilters) FilterSheet(all, filter, visible.size, vm) { showFilters = false }
+    if (showFilters) FilterSheet(all, filter, visible.size, favoriteLessonsInFilter.size, vm) { showFilters = false }
 }
 
 /** Bộ lọc, Có sheet, Yêu thích and the sort menu; laid out inside the caller's Row. */
@@ -1023,7 +1002,14 @@ private fun EmptyResult(onClear: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun FilterSheet(all: List<Piece>, filter: LibraryFilter, visibleCount: Int, vm: PianoViewModel, onDismiss: () -> Unit) {
+private fun FilterSheet(
+    all: List<Piece>,
+    filter: LibraryFilter,
+    visibleCount: Int,
+    lessonCount: Int,
+    vm: PianoViewModel,
+    onDismiss: () -> Unit,
+) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val composers = remember(all) { all.groupingBy { it.composer }.eachCount().entries.sortedByDescending { it.value } }
     val licenses = remember(all) { all.groupingBy { it.license }.eachCount().entries.sortedByDescending { it.value } }
@@ -1084,7 +1070,16 @@ private fun FilterSheet(all: List<Piece>, filter: LibraryFilter, visibleCount: I
                 enabled = filter.activeCount > 0,
             ) { Text("Xóa bộ lọc") }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = onDismiss) { Text("Xem $visibleCount bản") }
+            Button(onClick = onDismiss) {
+                Text(
+                    when {
+                        visibleCount == 0 && lessonCount > 0 -> "Xem $lessonCount bài tập"
+                        lessonCount > 0 -> "Xem $visibleCount bản · $lessonCount bài tập"
+                        else -> "Xem $visibleCount bản"
+                    },
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

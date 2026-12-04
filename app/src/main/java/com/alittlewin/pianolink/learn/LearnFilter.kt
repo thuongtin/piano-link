@@ -1,5 +1,7 @@
 package com.alittlewin.pianolink.learn
 
+import com.alittlewin.pianolink.library.Density
+import com.alittlewin.pianolink.library.LibraryFilter
 import com.alittlewin.pianolink.library.Piece
 import com.alittlewin.pianolink.library.fold
 import java.util.Locale
@@ -221,6 +223,32 @@ data class LearnFilter(
                 recentIds = emptyList(),
                 dueIds = emptySet(),
             )
+        }
+
+        /**
+         * Whether [lesson] satisfies the active metadata filters of [filter] (ignoring query and piece-favorite state).
+         * Catalog-backed lessons delegate to their backing [Piece] in [piecesById]; generated exercises match the
+         * metadata fields they carry (mode, duration, density, sheet) and fail filters they lack metadata for
+         * (composer, license, mood, collection).
+         */
+        fun matchesLibraryMetadata(
+            lesson: Lesson,
+            filter: LibraryFilter,
+            piecesById: Map<String, Piece>,
+        ): Boolean {
+            val libId = lesson.libraryId
+            if (libId != null) {
+                val backing = piecesById[libId] ?: return false
+                return filter.matchesMetadata(backing)
+            }
+            return filter.composers.isEmpty() &&
+                filter.licenses.isEmpty() &&
+                filter.moods.isEmpty() &&
+                filter.collections.isEmpty() &&
+                (filter.modes.isEmpty() || (lesson.mode ?: "unknown") in filter.modes) &&
+                (filter.durations.isEmpty() || filter.durations.any { lesson.durationMs in it.range }) &&
+                (filter.densities.isEmpty() || Density.of(lesson.maxNotesPerSecond) in filter.densities) &&
+                (!filter.sheetOnly || (lesson.scorePath != null && lesson.notesPath != null))
         }
 
         /** Searches course lessons by text query only, ordered by title relevance then course order. */
