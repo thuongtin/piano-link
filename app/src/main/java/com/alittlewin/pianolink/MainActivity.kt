@@ -111,6 +111,7 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
             onLive = { vm.cancelQueueGap(); screen = Screen.LIVE },
             onLearn = { vm.cancelQueueGap(); screen = Screen.LEARN },
             onLearnWithQuery = { query -> vm.cancelQueueGap(); vm.openLearnWithQuery(query); screen = Screen.LEARN },
+            onLearnFavorites = { query -> vm.cancelQueueGap(); vm.openLearnFavorites(query); screen = Screen.LEARN },
         )
         Screen.PLAYER -> PlayerScreen(vm = vm, host = host, onConnect = connect, onBack = leavePlayer)
         Screen.LEARN -> LearnScreen(

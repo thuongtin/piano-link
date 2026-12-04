@@ -233,7 +233,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     private val _learnFilter = MutableStateFlow(LearnFilter())
     val learnFilter: StateFlow<LearnFilter> = _learnFilter.asStateFlow()
     private val _pinnedLessons = MutableStateFlow(learn.pinnedLessons())
-    /** Lesson ids pinned by the current learner, newest pinned first. */
+    /** Favorite course lesson ids for the current learner (legacy "pinned" key), newest favorited first. */
     val pinnedLessons: StateFlow<List<String>> = _pinnedLessons.asStateFlow()
     private val _recentLessons = MutableStateFlow(learn.recentLessons())
     /** Recently opened lesson ids for the current learner, newest first. */
@@ -505,6 +505,9 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens "Học đàn" prefilled with a text query (clearing other filters so every match is visible). */
     fun openLearnWithQuery(query: String) { _learnFilter.value = LearnFilter(query = query.trim()) }
+
+    /** Opens "Học đàn" filtered to favorite lessons (with an optional text [query]). */
+    fun openLearnFavorites(query: String = "") { _learnFilter.value = LearnFilter(query = query.trim(), pinnedOnly = true) }
 
     fun togglePinLesson(lessonId: String) {
         _pinnedLessons.value = activeLearnProgress().togglePinnedLesson(lessonId)

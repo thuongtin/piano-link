@@ -32,18 +32,22 @@ data class LibraryFilter(
         get() = composers.size + moods.size + collections.size + modes.size + durations.size + densities.size + licenses.size +
             (if (sheetOnly) 1 else 0) + (if (favoritesOnly) 1 else 0)
 
+    /** Whether [p] satisfies all metadata filters (everything except text query and piece-favorite state). */
+    fun matchesMetadata(p: Piece): Boolean =
+        (composers.isEmpty() || p.composer in composers) &&
+            (modes.isEmpty() || (p.mode ?: "unknown") in modes) &&
+            (durations.isEmpty() || durations.any { p.durationMs in it.range }) &&
+            (densities.isEmpty() || p.density in densities) &&
+            (licenses.isEmpty() || p.license in licenses) &&
+            (moods.isEmpty() || p.moods.any { it in moods }) &&
+            (collections.isEmpty() || p.collection in collections) &&
+            (!sheetOnly || p.hasSheet)
+
     fun apply(all: List<Piece>, favorites: Set<String>, recent: List<String>): List<Piece> {
         val words = fold(query).split(' ').filter { it.isNotBlank() }
         val filtered = all.filter { p ->
             words.all { p.searchText.contains(it) } &&
-                (composers.isEmpty() || p.composer in composers) &&
-                (modes.isEmpty() || (p.mode ?: "unknown") in modes) &&
-                (durations.isEmpty() || durations.any { p.durationMs in it.range }) &&
-                (densities.isEmpty() || p.density in densities) &&
-                (licenses.isEmpty() || p.license in licenses) &&
-                (moods.isEmpty() || p.moods.any { it in moods }) &&
-                (collections.isEmpty() || p.collection in collections) &&
-                (!sheetOnly || p.hasSheet) &&
+                matchesMetadata(p) &&
                 (!favoritesOnly || p.id in favorites)
         }
         val byTitle = compareBy<Piece, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.movement ?: "" }
