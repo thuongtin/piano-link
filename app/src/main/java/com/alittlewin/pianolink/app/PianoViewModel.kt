@@ -409,6 +409,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     init {
         PlaybackBridge.commands = object : PlaybackBridge.Commands {
             override fun playPause() = this@PianoViewModel.playPause()
+            override fun pause() = this@PianoViewModel.pauseIfPlaying()
             override fun stop() = this@PianoViewModel.stop()
             override fun seekTo(positionUs: Long) = this@PianoViewModel.seekTo(positionUs)
             override fun skipNext() = this@PianoViewModel.skipNext()

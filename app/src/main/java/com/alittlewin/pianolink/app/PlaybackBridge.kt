@@ -26,6 +26,7 @@ object PlaybackBridge {
 
     interface Commands {
         fun playPause()
+        fun pause()
         fun stop()
         fun seekTo(positionUs: Long)
         fun skipNext()

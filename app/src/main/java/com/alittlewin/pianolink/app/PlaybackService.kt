@@ -54,7 +54,7 @@ class PlaybackService : Service() {
             setSessionActivity(openAppIntent())
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { if (mode() != TransportMode.PLAYING) PlaybackBridge.commands?.playPause() }
-                override fun onPause() { if (mode() == TransportMode.PLAYING) PlaybackBridge.commands?.playPause() }
+                override fun onPause() { PlaybackBridge.commands?.pause() }
                 override fun onStop() { PlaybackBridge.commands?.stop() }
                 override fun onSeekTo(pos: Long) { PlaybackBridge.commands?.seekTo(pos * 1000) }
                 override fun onSkipToNext() { PlaybackBridge.commands?.skipNext() }

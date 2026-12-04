@@ -53,13 +53,23 @@ abstract class StageLibraryOverlayTask extends DefaultTask {
 
         Path stagedLibRoot = new File(outDir, 'library').toPath().toAbsolutePath().normalize()
         mergedEntries.values().each { Map entry ->
+            ['kind', 'composer', 'title', 'license'].each { String field ->
+                if (!(entry[field] instanceof String)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' is missing required string '${field}'")
+                }
+            }
             ['score', 'notes', 'midi'].each { String field ->
                 def ref = entry[field]
-                if (ref instanceof Map && ref.path instanceof String && ref.path) {
-                    Path target = stagedLibRoot.resolve(ref.path as String).normalize()
-                    if (!target.startsWith(stagedLibRoot) || !Files.isRegularFile(target)) {
-                        throw new GradleException("Merged catalog entry '${entry.id}' references missing or invalid ${field}.path: ${ref.path}")
-                    }
+                if (ref == null) return
+                if (!(ref instanceof Map)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' has non-object '${field}' descriptor")
+                }
+                if (!(ref.path instanceof String) || !(ref.path as String).trim()) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' references missing or invalid ${field}.path: ${ref.path}")
+                }
+                Path target = stagedLibRoot.resolve(ref.path as String).normalize()
+                if (!target.startsWith(stagedLibRoot) || !Files.isRegularFile(target)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' references missing or invalid ${field}.path: ${ref.path}")
                 }
             }
         }
