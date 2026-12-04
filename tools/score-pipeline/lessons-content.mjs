@@ -505,6 +505,18 @@ const bridge = [
     rh: '4d5:5 8g4:1 a4:2 b4:3 c5:4 | 4d5:5 g4:1 g4:1 | 4e5:3 8c5:1 d5:2 e5:3 f#5:4 | 4g5:5 g4:1 g4:1 | 4c5:4 8d5:5 c5:4 b4:3 a4:2 | 4b4:4 8c5:5 b4:4 a4:3 g4:2 | 4f#4:1 8g4:2 a4:3 b4:4 g4:2 | 2.a4:3 | ' +
       '4d5:5 8g4:1 a4:2 b4:3 c5:4 | 4d5:5 g4:1 g4:1 | 4e5:3 8c5:1 d5:2 e5:3 f#5:4 | 4g5:5 g4:1 g4:1 | 4c5:4 8d5:5 c5:4 b4:3 a4:2 | 4b4:4 8c5:5 b4:4 a4:3 g4:2 | 4a4:3 8b4:4 a4:3 g4:2 f#4:1 | 2.g4:2 |',
     lh: '2.g3:5 | b3:3 | c4:2 | b3:3 | a3:4 | g3:5 | d4:1 | d4:1 | g3:5 | b3:3 | c4:2 | b3:3 | a3:4 | g3:5 | d4:1 | g3:5 |' }),
+  lesson('bridge-chant-du-soir', 'Chant du Soir (Khúc chiều tà)', 'Chơi chậm, thật tình cảm ở giọng Sol trưởng (F#), giãn ngón út tay trái xuống F#3 mà vẫn giữ cổ tay và ngón cái thả lỏng.', [
+    'Chậm và thật tình cảm (nhịp 4/4, giọng Sol trưởng: nhớ bấm phím đen F#).',
+    'Chú ý: Không quặp ngón cái lại khi bấm phím đàn bằng ngón út (nhất là khi tay trái giãn ngón 5 xuống F#3 ở ô nhịp 1, 4, 5, 7).',
+    'Ô nhịp 4 tay trái có chùm 4 nốt móc đơn C4-D4-F#3-D4 (ngón 2-1-5-1), giữ đều tay dưới nốt trắng A4 của tay phải.',
+    'Ô nhịp 9: tay phải chơi G4 chấm dôi + móc đơn B4 đi lệch ngay sau nốt đen D4 phách 4 của tay trái.',
+  ], { k: G, meter: '4/4', bpm: 64,
+    rh: '(4.b4:3 8c5:4 4.a4:2 8b4:3 | 8g4:1 a4:2 b4:3 c5:4 2d5:5) | (4.c5:4 8d5:5 4.b4:3 8c5:4 | 8a4:2 b4:3 c5:4 b4:3 2a4:2) | ' +
+      '(4.b4:3 8c5:4 4.a4:2 8b4:3 | 8g4:1 a4:2 b4:3 c5:4 2d5:5) | (4.c5:4 8b4:3 4.a4:2 8g4:1 | 8a4:2 g4:1 a4:2 b4:3 4g4:1) (4b4:3 | ' +
+      '8a4:2 g4:1 a4:2 b4:3 4.g4:1) (8b4:3 | 8a4:2 g4:1 a4:2 b4:3 4g4:1 b4:3 | 4g4:1 b4:3 2g4:1) |',
+    lh: '4g3:5 d4:1 f#3:5 d4:1 | 4g3:5 d4:1 b3:3 d4:1 | 4a3:4 d4:1 g3:5 d4:1 | (4f#3:5 d4:1 8c4:2 d4:1 f#3:5 d4:1) | ' +
+      '4g3:5 d4:1 f#3:5 d4:1 | 4g3:5 d4:1 b3:3 d4:1 | 4a3:4 d4:1 f#3:5 d4:1 | (8c4:2 b3:3 c4:2 d4:1 4b3:3) (4d4:1 | ' +
+      '8c4:2 b3:3 c4:2 d4:1 4b3:3) (4d4:1 | 8c4:2 b3:3 c4:2 d4:1 4b3:3 d4:1 | 4b3:3 d4:1 2b3:3) |' }),
 ];
 
 // ---- Stage 7: advanced ----

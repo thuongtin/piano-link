@@ -2413,6 +2413,32 @@
      "score": "learn/scores/bridge-minuet-g.krn",
      "notes": "learn/notes/bridge-minuet-g.pln",
      "fingers": "051234505113031234205113045432404543250123421031051234505113031234205113045432404543250343211025"
+    },
+    {
+     "id": "bridge-chant-du-soir",
+     "title": "Chant du Soir (Khúc chiều tà)",
+     "goal": "Chơi chậm, thật tình cảm ở giọng Sol trưởng (F#), giãn ngón út tay trái xuống F#3 mà vẫn giữ cổ tay và ngón cái thả lỏng.",
+     "tips": [
+      "Chậm và thật tình cảm (nhịp 4/4, giọng Sol trưởng: nhớ bấm phím đen F#).",
+      "Chú ý: Không quặp ngón cái lại khi bấm phím đàn bằng ngón út (nhất là khi tay trái giãn ngón 5 xuống F#3 ở ô nhịp 1, 4, 5, 7).",
+      "Ô nhịp 4 tay trái có chùm 4 nốt móc đơn C4-D4-F#3-D4 (ngón 2-1-5-1), giữ đều tay dưới nốt trắng A4 của tay phải.",
+      "Ô nhịp 9: tay phải chơi G4 chấm dôi + móc đơn B4 đi lệch ngay sau nốt đen D4 phách 4 của tay trái."
+     ],
+     "hands": "both",
+     "key": "G major",
+     "keyName": "Sol trưởng",
+     "mode": "major",
+     "meter": "4/4",
+     "bpm": 64,
+     "measures": 11,
+     "noteCount": 103,
+     "durationMs": 41250,
+     "maxNotesPerSecond": 12,
+     "lowPitch": 54,
+     "highPitch": 74,
+     "score": "learn/scores/bridge-chant-du-soir.krn",
+     "notes": "learn/notes/bridge-chant-du-soir.pln",
+     "fingers": "034235151012345513104534415102343251215103423515101234551310432141510212313232131021231323213102123132321310131313"
     }
    ]
   },
