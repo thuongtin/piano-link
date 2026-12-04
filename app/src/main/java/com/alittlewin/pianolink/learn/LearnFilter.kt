@@ -88,7 +88,7 @@ data class LearnFilter(
             val id = entry.lesson.id
             parsed.stages.all { entry.stageIndex == it } &&
                 parsed.numbers.all { entry.number == it } &&
-                (parsed.words.isEmpty() || parsed.words.all { entry.searchText.contains(it) }) &&
+                (parsed.words.isEmpty() || parsed.words.all { matchesWord(entry, it) }) &&
                 (!pinnedOnly || id in pinnedSet) &&
                 (!recentOnly || id in recentSet) &&
                 (!dueOnly || id in dueIds) &&
@@ -265,6 +265,9 @@ data class LearnFilter(
             }
             return "$note$accidental $mode"
         }
+
+        private fun matchesWord(entry: LessonEntry, word: String): Boolean =
+            entry.searchText.contains(word) || (word.all(Char::isDigit) && word.toIntOrNull() == entry.number)
 
         private fun matchRank(entry: LessonEntry, normalizedQuery: String, words: List<String>): Int = when {
             entry.foldedTitle.startsWith(normalizedQuery) -> 0
