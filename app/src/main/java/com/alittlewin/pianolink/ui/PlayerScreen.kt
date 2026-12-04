@@ -126,6 +126,8 @@ fun PlayerScreen(vm: PianoViewModel, host: ScoreWebHost, onConnect: () -> Unit, 
     val player by vm.player.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val pinnedLessons by vm.pinnedLessons.collectAsStateWithLifecycle()
+    val pinnedSet = remember(pinnedLessons) { pinnedLessons.toSet() }
     val loaded = player.loaded
     var view by rememberSaveable { mutableStateOf(View.SHEET) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -171,7 +173,12 @@ fun PlayerScreen(vm: PianoViewModel, host: ScoreWebHost, onConnect: () -> Unit, 
                 },
                 actions = {
                     loaded?.piece?.let { piece ->
-                        if (piece.kind != Lesson.KIND) {
+                        if (lesson != null) {
+                            LessonFavoriteButton(
+                                favorite = lesson.lesson.id in pinnedSet,
+                                onClick = { vm.togglePinLesson(lesson.lesson.id) },
+                            )
+                        } else if (piece.kind != Lesson.KIND) {
                             val fav = piece.id in favorites
                             IconButton(onClick = { vm.toggleFavorite(piece.id) }) {
                                 Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -267,8 +274,9 @@ fun PlayerScreen(vm: PianoViewModel, host: ScoreWebHost, onConnect: () -> Unit, 
     if (showLesson && lesson != null && loaded != null) {
         LessonSheet(
             ref = lesson, player = player, stars = stars[lesson.lesson.id] ?: 0, done = stepsDone[lesson.lesson.id].orEmpty(),
-            ready = connection.ready,
-            canClick = vm.canClick, countIn = countInEnabled, onConnect = onConnect,
+            favorite = lesson.lesson.id in pinnedSet, ready = connection.ready,
+            canClick = vm.canClick, countIn = countInEnabled,
+            onToggleFavorite = { vm.togglePinLesson(lesson.lesson.id) }, onConnect = onConnect,
             onSpeed = vm::setSpeed, onClick = vm::setClick, onCountIn = vm::setCountIn, onRun = vm::startRun,
             onMore = { showPractice = true }, onNext = vm::openLesson,
         ) { showLesson = false }

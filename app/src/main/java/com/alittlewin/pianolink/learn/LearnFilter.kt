@@ -181,8 +181,8 @@ data class LearnFilter(
         }
 
         /**
-         * Quick-access list for "Bài đang tập": pinned lessons first (most recently pinned first),
-         * followed by recently opened lessons not already pinned, capped at [maxItems].
+         * Quick-access list for "Yêu thích & Gần đây": favorite lessons first (most recently favorited first),
+         * followed by recently opened lessons not already favorited, capped at [maxItems].
          */
         fun quickAccess(
             entries: List<LessonEntry>,
@@ -209,6 +209,18 @@ data class LearnFilter(
                 }
             }
             return result
+        }
+
+        /** Favorite course lessons, optionally filtered by [query] with the same rules as [apply]. */
+        fun favorites(entries: List<LessonEntry>, pinnedIds: List<String>, query: String = ""): List<LessonEntry> {
+            if (pinnedIds.isEmpty() || entries.isEmpty()) return emptyList()
+            return LearnFilter(query = query, pinnedOnly = true).apply(
+                entries = entries,
+                stars = emptyMap(),
+                pinnedIds = pinnedIds,
+                recentIds = emptyList(),
+                dueIds = emptySet(),
+            )
         }
 
         /** Searches course lessons by text query only, ordered by title relevance then course order. */

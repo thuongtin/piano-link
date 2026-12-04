@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
@@ -137,17 +136,57 @@ fun LibraryScreen(
     onLive: () -> Unit,
     onLearn: () -> Unit,
     onLearnWithQuery: (String) -> Unit,
+    onLearnFavorites: (String) -> Unit,
 ) {
     val all by vm.pieces.collectAsStateWithLifecycle()
     val visible by vm.visible.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val lessonEntries by vm.lessonEntries.collectAsStateWithLifecycle()
+    val pinnedLessons by vm.pinnedLessons.collectAsStateWithLifecycle()
     val stars by vm.stars.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val catalogError by vm.catalogError.collectAsStateWithLifecycle()
-    val matchingLessons = remember(lessonEntries, filter.query) { LearnFilter.search(lessonEntries, filter.query) }
+    val pinnedSet = remember(pinnedLessons) { pinnedLessons.toSet() }
+    val isDefaultLibraryView = filter.query.isBlank() && filter.activeCount == 0
+    val hasNonSheetLibraryFilters = filter.composers.isNotEmpty() ||
+        filter.modes.isNotEmpty() ||
+        filter.durations.isNotEmpty() ||
+        filter.densities.isNotEmpty() ||
+        filter.licenses.isNotEmpty() ||
+        filter.moods.isNotEmpty() ||
+        filter.collections.isNotEmpty()
+    val allFavoriteLessons = remember(lessonEntries, pinnedLessons) {
+        LearnFilter.favorites(lessonEntries, pinnedLessons)
+    }
+    val favoriteLessonsInFilter = remember(
+        lessonEntries,
+        pinnedLessons,
+        filter.query,
+        filter.favoritesOnly,
+        filter.sheetOnly,
+        hasNonSheetLibraryFilters,
+        all,
+    ) {
+        if (!filter.favoritesOnly || hasNonSheetLibraryFilters) {
+            emptyList()
+        } else {
+            val matched = LearnFilter.favorites(lessonEntries, pinnedLessons, filter.query)
+            if (!filter.sheetOnly) matched
+            else {
+                val sheetPieceIds = all.asSequence().filter { it.hasSheet }.mapTo(HashSet()) { it.id }
+                matched.filter { entry ->
+                    val libId = entry.lesson.libraryId
+                    if (libId != null) libId in sheetPieceIds else entry.lesson.scorePath != null
+                }
+            }
+        }
+    }
+    val matchingLessons = remember(lessonEntries, filter.query, filter.favoritesOnly) {
+        if (filter.favoritesOnly) emptyList() else LearnFilter.search(lessonEntries, filter.query)
+    }
+    val hasCourseResults = favoriteLessonsInFilter.isNotEmpty() || matchingLessons.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
@@ -159,6 +198,10 @@ fun LibraryScreen(
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) { keyboard?.hide(); focus.clearFocus() }
     }
+    val openCourseLesson: (Lesson) -> Unit = { lesson ->
+        keyboard?.hide(); focus.clearFocus()
+        onOpenLesson(lesson)
+    }
 
     Scaffold(
         topBar = {
@@ -169,6 +212,10 @@ fun LibraryScreen(
                         Text(
                             when {
                                 all.isEmpty() -> "Đang tải thư viện…"
+                                filter.favoritesOnly && favoriteLessonsInFilter.isNotEmpty() -> {
+                                    if (visible.isEmpty()) "${favoriteLessonsInFilter.size} bài tập yêu thích"
+                                    else "${visible.size} bản nhạc · ${favoriteLessonsInFilter.size} bài tập"
+                                }
                                 matchingLessons.isNotEmpty() -> "${visible.size} bản nhạc · ${matchingLessons.size} bài học"
                                 visible.size != all.size -> "Đang hiện ${visible.size} / ${all.size} bản nhạc"
                                 else -> "${all.size} bản nhạc · phát trên Roland FP-30"
@@ -215,6 +262,7 @@ fun LibraryScreen(
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             // Tablets and landscape: search and the filter controls share one row, pieces in two columns.
             val wide = maxWidth >= 720.dp
+            val wideCards = maxWidth >= 600.dp
             val columns = if (maxWidth >= 900.dp) 2 else 1
             Column(Modifier.fillMaxSize()) {
                 if (wide) {
@@ -241,7 +289,7 @@ fun LibraryScreen(
                     }
                 }
                 catalogError?.let { ErrorBanner(it) }
-                if (all.isNotEmpty() && visible.isEmpty() && matchingLessons.isEmpty()) {
+                if (all.isNotEmpty() && visible.isEmpty() && !hasCourseResults) {
                     EmptyResult { vm.updateFilter { LibraryFilter(sort = it.sort) } }
                 }
                 if (visible.isNotEmpty() && (filter.activeCount > 0 || filter.query.isNotBlank())) {
@@ -257,15 +305,48 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
+                    if (isDefaultLibraryView && allFavoriteLessons.isNotEmpty()) {
+                        item(key = "section:favorite_lessons_home", span = { GridItemSpan(maxLineSpan) }) {
+                            FavoriteLessonsStrip(
+                                lessons = allFavoriteLessons,
+                                stars = stars,
+                                wide = wideCards,
+                                onOpenLesson = openCourseLesson,
+                                onToggleFavorite = vm::togglePinLesson,
+                                onLearn = {
+                                    keyboard?.hide(); focus.clearFocus()
+                                    onLearn()
+                                },
+                            )
+                        }
+                    }
+                    if (favoriteLessonsInFilter.isNotEmpty()) {
+                        item(key = "section:favorite_lessons_filter", span = { GridItemSpan(maxLineSpan) }) {
+                            FavoriteCourseSection(
+                                lessons = favoriteLessonsInFilter,
+                                stars = stars,
+                                onOpenLesson = openCourseLesson,
+                                onToggleFavorite = vm::togglePinLesson,
+                                onOpenLearnFavorites = {
+                                    keyboard?.hide(); focus.clearFocus()
+                                    onLearnFavorites(filter.query)
+                                },
+                            )
+                        }
+                        if (visible.isNotEmpty()) {
+                            item(key = "section:favorite_pieces_header", span = { GridItemSpan(maxLineSpan) }) {
+                                FavoriteLibraryHeader(visible.size)
+                            }
+                        }
+                    }
                     if (matchingLessons.isNotEmpty()) {
                         item(key = "section:learn_matches", span = { GridItemSpan(maxLineSpan) }) {
                             CourseMatchesCard(
                                 matches = matchingLessons,
+                                pinnedSet = pinnedSet,
                                 stars = stars,
-                                onOpenLesson = {
-                                    keyboard?.hide(); focus.clearFocus()
-                                    onOpenLesson(it)
-                                },
+                                onOpenLesson = openCourseLesson,
+                                onToggleFavorite = vm::togglePinLesson,
                                 onSeeAll = {
                                     keyboard?.hide(); focus.clearFocus()
                                     onLearnWithQuery(filter.query)
@@ -641,12 +722,175 @@ private fun PlayAllBar(title: String, count: Int, onPlay: () -> Unit, onShuffle:
 
 private const val MAX_LIBRARY_LESSON_PREVIEW = 5
 
+/** Compact strip of favorite course lessons shown at the top of the default Library screen. */
+@Composable
+private fun FavoriteLessonsStrip(
+    lessons: List<LessonEntry>,
+    stars: Map<String, Int>,
+    wide: Boolean,
+    onOpenLesson: (Lesson) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onLearn: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val cardWidth = if (wide) 256.dp else 232.dp
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Favorite, null, Modifier.size(18.dp), tint = colors.error)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Bài tập yêu thích",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onLearn, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                Icon(Icons.Rounded.School, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Học đàn", maxLines = 1)
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(lessons, key = { "fav_home:${it.lesson.id}" }) { entry ->
+                val earned = stars[entry.lesson.id] ?: 0
+                val shape = RoundedCornerShape(16.dp)
+                Surface(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .clip(shape)
+                        .border(1.dp, colors.primary.copy(alpha = 0.25f), shape)
+                        .clickable { onOpenLesson(entry.lesson) },
+                    shape = shape,
+                    color = colors.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.padding(start = 12.dp, top = 4.dp, end = 2.dp, bottom = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Tag("Chặng ${entry.stageIndex} · Bài ${entry.number}", strong = true)
+                            Spacer(Modifier.weight(1f))
+                            if (earned > 0) Stars(earned, Modifier.padding(end = 2.dp), size = 13.dp)
+                            LessonFavoriteButton(
+                                favorite = true,
+                                onClick = { onToggleFavorite(entry.lesson.id) },
+                                lessonTitle = entry.lesson.title,
+                                iconSize = 20.dp,
+                            )
+                        }
+                        Text(
+                            entry.lesson.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            minLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                        Text(
+                            "${entry.stage.title} · ${entry.lesson.metaLine()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp, end = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Favorite course lessons surfaced inside the Library "Yêu thích" filter. */
+@Composable
+private fun FavoriteCourseSection(
+    lessons: List<LessonEntry>,
+    stars: Map<String, Int>,
+    onOpenLesson: (Lesson) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onOpenLearnFavorites: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = colors.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(1.dp, colors.primary.copy(alpha = 0.25f), shape),
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.Favorite, null, Modifier.size(18.dp), tint = colors.error)
+                Text(
+                    "Bài tập yêu thích (Học đàn)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Tag("${lessons.size} bài", strong = true)
+                TextButton(onClick = onOpenLearnFavorites, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    Text("Học đàn", maxLines = 1)
+                }
+            }
+            lessons.forEach { entry ->
+                LessonMatchRow(
+                    entry = entry,
+                    stars = stars[entry.lesson.id] ?: 0,
+                    favorite = true,
+                    onOpen = { onOpenLesson(entry.lesson) },
+                    onToggleFavorite = { onToggleFavorite(entry.lesson.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteLibraryHeader(count: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Bản nhạc yêu thích (Thư viện)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "$count bản",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** Matching course lessons surfaced inside Library search so learners can jump straight in. */
 @Composable
 private fun CourseMatchesCard(
     matches: List<LessonEntry>,
+    pinnedSet: Set<String>,
     stars: Map<String, Int>,
     onOpenLesson: (Lesson) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onSeeAll: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -659,9 +903,9 @@ private fun CourseMatchesCard(
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .border(1.dp, colors.primary.copy(alpha = 0.25f), shape),
     ) {
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 6.dp)) {
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -683,56 +927,79 @@ private fun CourseMatchesCard(
                 }
             }
             matches.take(MAX_LIBRARY_LESSON_PREVIEW).forEach { entry ->
-                val earned = stars[entry.lesson.id] ?: 0
-                val learnt = Curriculum.learnt(earned)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onOpenLesson(entry.lesson) }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(30.dp)
-                            .background(if (learnt) colors.primary else colors.surfaceContainerHighest, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            learnt -> Icon(Icons.Rounded.Check, "Đã đạt", Modifier.size(16.dp), tint = colors.onPrimary)
-                            entry.lesson.isLibraryPiece -> Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
-                            else -> Text("${entry.number}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        }
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(
-                            entry.lesson.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${entry.stageLabel} · ${entry.lesson.metaLine()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (earned > 0) Stars(earned, Modifier.padding(end = 4.dp), size = 14.dp)
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                }
+                LessonMatchRow(
+                    entry = entry,
+                    stars = stars[entry.lesson.id] ?: 0,
+                    favorite = entry.lesson.id in pinnedSet,
+                    onOpen = { onOpenLesson(entry.lesson) },
+                    onToggleFavorite = { onToggleFavorite(entry.lesson.id) },
+                )
             }
             if (matches.size > MAX_LIBRARY_LESSON_PREVIEW) {
-                HorizontalDivider(Modifier.padding(top = 4.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
-                TextButton(onClick = onSeeAll, modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(Modifier.padding(top = 4.dp, end = 6.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+                TextButton(onClick = onSeeAll, modifier = Modifier.fillMaxWidth().padding(end = 6.dp)) {
                     Text("Xem tất cả ${matches.size} bài trong Học đàn")
                 }
             }
         }
+    }
+}
+
+/** Compact course lesson row with direct open and favorite toggle. */
+@Composable
+private fun LessonMatchRow(
+    entry: LessonEntry,
+    stars: Int,
+    favorite: Boolean,
+    onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val learnt = Curriculum.learnt(stars)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .background(if (learnt) colors.primary else colors.surfaceContainerHighest, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                learnt -> Icon(Icons.Rounded.Check, "Đã đạt", Modifier.size(16.dp), tint = colors.onPrimary)
+                entry.lesson.isLibraryPiece -> Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                else -> Text("${entry.number}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(
+                entry.lesson.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${entry.stageLabel} · ${entry.lesson.metaLine()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (stars > 0) Stars(stars, Modifier.padding(end = 2.dp), size = 14.dp)
+        LessonFavoriteButton(
+            favorite = favorite,
+            onClick = onToggleFavorite,
+            lessonTitle = entry.lesson.title,
+            iconSize = 20.dp,
+        )
     }
 }
 

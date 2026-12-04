@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Star
@@ -33,6 +35,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -115,6 +118,35 @@ private fun tempoLabel(quarterBpm: Int, meter: String?): String {
     return if (compound) "${quarterBpm * 2 / 3} nhịp/phút (đen chấm dôi)" else "$quarterBpm nhịp/phút"
 }
 
+/** Heart toggle for a course lesson; shared across Learn, Player, LessonSheet and Library. */
+@Composable
+fun LessonFavoriteButton(
+    favorite: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    lessonTitle: String? = null,
+    iconSize: Dp = 24.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    val description = when {
+        favorite && !lessonTitle.isNullOrBlank() -> "Bỏ yêu thích bài tập: $lessonTitle"
+        favorite -> "Bỏ yêu thích bài tập"
+        !lessonTitle.isNullOrBlank() -> "Thêm vào yêu thích: $lessonTitle"
+        else -> "Thêm vào yêu thích"
+    }
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(48.dp),
+    ) {
+        Icon(
+            imageVector = if (favorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = description,
+            modifier = Modifier.size(iconSize),
+            tint = if (favorite) colors.error else colors.onSurfaceVariant,
+        )
+    }
+}
+
 /** The lesson card of the player: what to learn, the tips, and the steps from listening to playing in time. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -124,9 +156,11 @@ fun LessonSheet(
     stars: Int,
     /** Keys of the steps passed in this lesson. */
     done: Set<String>,
+    favorite: Boolean,
     ready: Boolean,
     canClick: Boolean,
     countIn: Boolean,
+    onToggleFavorite: () -> Unit,
     onConnect: () -> Unit,
     onSpeed: (Int) -> Unit,
     onClick: (Boolean) -> Unit,
@@ -145,7 +179,13 @@ fun LessonSheet(
                     style = MaterialTheme.typography.labelLarge, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Stars(stars, size = 22.dp)
             }
-            Text(lesson.title, style = MaterialTheme.typography.titleLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(lesson.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                LessonFavoriteButton(favorite = favorite, onClick = onToggleFavorite)
+            }
             if (lesson.goal.isNotBlank()) Text(lesson.goal, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
             lesson.tips.forEach { tip ->
                 Row(Modifier.padding(top = 6.dp)) {

@@ -32,17 +32,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Timer
@@ -352,8 +351,8 @@ private fun LearnFilterRow(
             FilterChip(
                 selected = filter.pinnedOnly,
                 onClick = { onUpdate { it.copy(pinnedOnly = !it.pinnedOnly) } },
-                label = { Text(if (pinnedCount > 0) "Đã ghim · $pinnedCount" else "Đã ghim") },
-                leadingIcon = { Icon(Icons.Rounded.PushPin, null, Modifier.size(16.dp)) },
+                label = { Text(if (pinnedCount > 0) "Yêu thích · $pinnedCount" else "Yêu thích") },
+                leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) },
             )
         }
         item(key = "f:recent") {
@@ -490,7 +489,7 @@ private fun LearnEmptyResult(
     }
 }
 
-/** Compact horizontal strip for pinned and recently opened lessons, one tap to jump straight in. */
+/** Compact horizontal strip for favorite and recently opened lessons, one tap to jump straight in. */
 @Composable
 private fun QuickAccessSection(
     entries: List<LessonEntry>,
@@ -504,7 +503,7 @@ private fun QuickAccessSection(
     val cardWidth = if (wide) 256.dp else 232.dp
     Column {
         Text(
-            "Bài đang tập",
+            "Yêu thích & Gần đây",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.onSurfaceVariant,
@@ -512,34 +511,29 @@ private fun QuickAccessSection(
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             rowItems(entries, key = { "quick:${it.lesson.id}" }) { entry ->
-                val pinned = entry.lesson.id in pinnedSet
+                val favorite = entry.lesson.id in pinnedSet
                 val earned = stars[entry.lesson.id] ?: 0
                 val shape = RoundedCornerShape(16.dp)
                 Surface(
                     modifier = Modifier
                         .width(cardWidth)
                         .clip(shape)
-                        .then(if (pinned) Modifier.border(1.dp, colors.primary.copy(alpha = 0.35f), shape) else Modifier)
+                        .then(if (favorite) Modifier.border(1.dp, colors.primary.copy(alpha = 0.35f), shape) else Modifier)
                         .clickable { onOpen(entry.lesson) },
                     shape = shape,
                     color = colors.surfaceContainerHigh,
                 ) {
                     Column(Modifier.padding(start = 12.dp, top = 4.dp, end = 2.dp, bottom = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Tag(if (pinned) "Đã ghim" else "Gần đây", strong = pinned)
+                            Tag(if (favorite) "Yêu thích" else "Gần đây", strong = favorite)
                             Spacer(Modifier.weight(1f))
                             if (earned > 0) Stars(earned, Modifier.padding(end = 2.dp), size = 13.dp)
-                            IconButton(
+                            LessonFavoriteButton(
+                                favorite = favorite,
                                 onClick = { onTogglePin(entry.lesson.id) },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                    contentDescription = if (pinned) "Bỏ ghim ${entry.lesson.title}" else "Ghim ${entry.lesson.title}",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = if (pinned) colors.primary else colors.onSurfaceVariant,
-                                )
-                            }
+                                lessonTitle = entry.lesson.title,
+                                iconSize = 20.dp,
+                            )
                         }
                         Text(
                             entry.lesson.title,
@@ -644,7 +638,7 @@ private fun LearnersDialog(
         title = { Text("Người học") },
         text = {
             Column {
-                Text("Mỗi người có sao, bài đã ghim, bước đã qua, lịch ôn tập và kết quả luyện tập riêng.",
+                Text("Mỗi người có sao, bài tập yêu thích, bước đã qua, lịch ôn tập và kết quả luyện tập riêng.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 learners.forEach { l ->
@@ -683,7 +677,7 @@ private fun LearnersDialog(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Xóa $name?") },
-            text = { Text("Sao, bài đã ghim, các bước đã qua, lịch ôn tập và kết quả luyện tập của $name sẽ bị xóa khỏi máy này.") },
+            text = { Text("Sao, bài tập yêu thích, các bước đã qua, lịch ôn tập và kết quả luyện tập của $name sẽ bị xóa khỏi máy này.") },
             confirmButton = { TextButton(onClick = { onRemove(id); deleting = null }) { Text("Xóa") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Giữ lại") } },
         )
@@ -922,14 +916,12 @@ private fun LessonCard(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            IconButton(onClick = onTogglePin, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    imageVector = if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = if (pinned) "Bỏ ghim ${lesson.title}" else "Ghim ${lesson.title}",
-                    modifier = Modifier.size(20.dp),
-                    tint = if (pinned) colors.primary else colors.onSurfaceVariant,
-                )
-            }
+            LessonFavoriteButton(
+                favorite = pinned,
+                onClick = onTogglePin,
+                lessonTitle = lesson.title,
+                iconSize = 20.dp,
+            )
         }
     }
 }

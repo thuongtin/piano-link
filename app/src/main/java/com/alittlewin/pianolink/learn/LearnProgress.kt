@@ -66,12 +66,12 @@ class LearnProgress(context: Context, val profileId: String = LearnerProfiles.MA
         get() = prefs.getString(LAST, null)
         set(value) = prefs.edit { putString(LAST, value) }
 
-    /** Lessons pinned by this learner ("Bài đang tập"), newest pinned first. */
+    /** Favorite course lessons for this learner (stored under legacy "pinned" key), newest favorited first. */
     @Synchronized
     fun pinnedLessons(): List<String> =
         prefs.getString(PINNED, "")?.split(',')?.filter { it.isNotBlank() }?.distinct().orEmpty()
 
-    /** Pins or unpins [lessonId] for this learner; returns the updated ordered list. */
+    /** Marks or unmarks [lessonId] as a favorite lesson for this learner; returns the updated ordered list. */
     @Synchronized
     fun setPinnedLesson(lessonId: String, pinned: Boolean): List<String> {
         if (lessonId.isBlank()) return pinnedLessons()
@@ -81,7 +81,7 @@ class LearnProgress(context: Context, val profileId: String = LearnerProfiles.MA
         return next
     }
 
-    /** Atomically toggles the pinned state of [lessonId] for this learner. */
+    /** Atomically toggles the favorite state of [lessonId] for this learner. */
     @Synchronized
     fun togglePinnedLesson(lessonId: String): List<String> =
         setPinnedLesson(lessonId, lessonId !in pinnedLessons())
