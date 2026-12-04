@@ -56,7 +56,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -227,9 +226,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var learn = LearnProgress(app, profiles.currentId)
     private val _stages = MutableStateFlow<List<Stage>>(emptyList())
     val stages: StateFlow<List<Stage>> = _stages.asStateFlow()
-    /** Flattened, pre-indexed course lessons for instant search across Learn and Library screens. */
-    val lessonEntries: StateFlow<List<LessonEntry>> = _stages.map(LearnFilter::index)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Flattened, pre-indexed course lessons enriched with backing catalog metadata for instant search. */
+    val lessonEntries: StateFlow<List<LessonEntry>> = combine(_stages, _pieces) { stages, pieces ->
+        LearnFilter.index(stages, pieces.associateBy { it.id })
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val _learnFilter = MutableStateFlow(LearnFilter())
     val learnFilter: StateFlow<LearnFilter> = _learnFilter.asStateFlow()
     private val _pinnedLessons = MutableStateFlow(learn.pinnedLessons())

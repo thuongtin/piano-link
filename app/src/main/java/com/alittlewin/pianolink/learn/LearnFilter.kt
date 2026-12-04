@@ -1,6 +1,8 @@
 package com.alittlewin.pianolink.learn
 
+import com.alittlewin.pianolink.library.Piece
 import com.alittlewin.pianolink.library.fold
+import java.util.Locale
 
 /** Completion filter for lessons in "Học đàn" (mutually exclusive). */
 enum class LessonCompletion(val label: String) {
@@ -39,6 +41,15 @@ data class LessonEntry(
     val stageLabel: String get() = "${stage.level} · ${stage.title} · Bài $number"
 }
 
+/** Parsed folded search query: explicit `chặng <n>` / `bài <n>` clauses plus free-text terms. */
+private data class ParsedQuery(
+    val stages: Set<Int>,
+    val numbers: Set<Int>,
+    val words: List<String>,
+) {
+    val normalizedWords: String get() = words.joinToString(" ")
+}
+
 /** Search and chip filter state for the course screen. */
 data class LearnFilter(
     val query: String = "",
@@ -69,14 +80,15 @@ data class LearnFilter(
         recentIds: List<String>,
         dueIds: Set<String>,
     ): List<LessonEntry> {
-        val words = fold(query).trim().split(WHITESPACE).filter { it.isNotEmpty() }
-        val normalizedQuery = words.joinToString(" ")
+        val parsed = parseQuery(query)
         val pinnedSet = if (pinnedOnly) pinnedIds.toSet() else emptySet()
         val recentSet = if (recentOnly) recentIds.toSet() else emptySet()
 
         val filtered = entries.filter { entry ->
             val id = entry.lesson.id
-            (words.isEmpty() || words.all { entry.searchText.contains(it) }) &&
+            parsed.stages.all { entry.stageIndex == it } &&
+                parsed.numbers.all { entry.number == it } &&
+                (parsed.words.isEmpty() || parsed.words.all { entry.searchText.contains(it) }) &&
                 (!pinnedOnly || id in pinnedSet) &&
                 (!recentOnly || id in recentSet) &&
                 (!dueOnly || id in dueIds) &&
@@ -90,10 +102,11 @@ data class LearnFilter(
         }
 
         return when {
-            words.isNotEmpty() -> {
+            parsed.words.isNotEmpty() -> {
+                val normalized = parsed.normalizedWords
                 filtered.sortedWith(
                     compareBy<LessonEntry>(
-                        { matchRank(it, normalizedQuery, words) },
+                        { matchRank(it, normalized, parsed.words) },
                         { it.courseIndex },
                     ),
                 )
@@ -115,14 +128,19 @@ data class LearnFilter(
 
         fun handsLabel(hands: Int): String = LessonHandFilter.of(hands).label
 
-        /** Flattens stages into searchable entries in course order. */
-        fun index(stages: List<Stage>): List<LessonEntry> {
+        /**
+         * Flattens stages into searchable entries in course order.
+         * Pass [libraryPieces] keyed by piece ID so catalog-backed lessons inherit key, meter,
+         * composer and catalog number metadata from their referenced piece.
+         */
+        fun index(stages: List<Stage>, libraryPieces: Map<String, Piece> = emptyMap()): List<LessonEntry> {
             val out = ArrayList<LessonEntry>()
             var courseIdx = 0
             stages.forEachIndexed { sIdx, stage ->
                 val stageIndex = sIdx + 1
                 stage.lessons.forEachIndexed { lIdx, lesson ->
                     val number = lIdx + 1
+                    val piece = lesson.libraryId?.let(libraryPieces::get)
                     val foldedTitle = fold(lesson.title)
                     val searchText = fold(
                         buildList {
@@ -132,13 +150,23 @@ data class LearnFilter(
                             add(stage.title)
                             add(stage.level)
                             lesson.keyName?.let(::add)
-                            lesson.key?.let(::add)
+                            lesson.key?.let { k ->
+                                add(k)
+                                vietnameseKeyName(k)?.let(::add)
+                            }
                             lesson.meter?.let(::add)
+                            if (piece != null) {
+                                add(piece.composer)
+                                piece.catalogNo?.let(::add)
+                                piece.key?.let { k ->
+                                    add(k)
+                                    vietnameseKeyName(k)?.let(::add)
+                                }
+                                piece.meter?.let(::add)
+                            }
                             add(handsLabel(lesson.hands))
                             if (lesson.pedal) add("pedal")
                             if (lesson.reading) add("đọc nốt")
-                            add("bài $number")
-                            add("chặng $stageIndex")
                         }.joinToString(" "),
                     )
                     out.add(LessonEntry(lesson, stage, stageIndex, number, courseIdx++, searchText, foldedTitle))
@@ -188,6 +216,54 @@ data class LearnFilter(
                 recentIds = emptyList(),
                 dueIds = emptySet(),
             )
+        }
+
+        private fun parseQuery(query: String): ParsedQuery {
+            val raw = fold(query).trim().split(WHITESPACE).filter { it.isNotEmpty() }
+            if (raw.isEmpty()) return ParsedQuery(emptySet(), emptySet(), emptyList())
+            val stages = LinkedHashSet<Int>()
+            val numbers = LinkedHashSet<Int>()
+            val words = ArrayList<String>(raw.size)
+            var i = 0
+            while (i < raw.size) {
+                val token = raw[i]
+                val next = raw.getOrNull(i + 1)
+                if ((token == "chang" || token == "bai") && next != null && next.all(Char::isDigit)) {
+                    val value = next.toIntOrNull() ?: -1
+                    if (token == "chang") stages.add(value) else numbers.add(value)
+                    i += 2
+                } else {
+                    words.add(token)
+                    i++
+                }
+            }
+            return ParsedQuery(stages, numbers, words)
+        }
+
+        /** Converts a catalog key such as "C major" or "F♯ minor" to Vietnamese ("Đô trưởng", "Fa thăng thứ"). */
+        private fun vietnameseKeyName(key: String): String? {
+            val parts = key.trim().split(WHITESPACE)
+            if (parts.size != 2 || parts[0].isEmpty()) return null
+            val letter = parts[0]
+            val note = when (letter[0].uppercaseChar()) {
+                'C' -> "Đô"
+                'D' -> "Rê"
+                'E' -> "Mi"
+                'F' -> "Fa"
+                'G' -> "Sol"
+                'A' -> "La"
+                'B' -> "Si"
+                else -> return null
+            }
+            val accidental = letter.drop(1)
+                .replace("♯", " thăng").replace("#", " thăng")
+                .replace("♭", " giáng").replace("b", " giáng")
+            val mode = when (parts[1].lowercase(Locale.ROOT)) {
+                "minor" -> "thứ"
+                "major" -> "trưởng"
+                else -> return null
+            }
+            return "$note$accidental $mode"
         }
 
         private fun matchRank(entry: LessonEntry, normalizedQuery: String, words: List<String>): Int = when {

@@ -223,7 +223,13 @@ fun LearnScreen(vm: PianoViewModel, onConnect: () -> Unit, onOpen: (Lesson) -> U
                     if (learnFilter.isActive) {
                         if (filtered.isEmpty()) {
                             item(key = "empty_results", span = { GridItemSpan(maxLineSpan) }) {
-                                LearnEmptyResult(onClear = vm::clearLearnFilter)
+                                LearnEmptyResult(
+                                    hasQuery = learnFilter.query.isNotBlank(),
+                                    hasFilters = learnFilter.activeFilterCount > 0,
+                                    onClearFilters = { vm.updateLearnFilter { it.clearFilters() } },
+                                    onClearQuery = { vm.updateLearnFilter { it.copy(query = "") } },
+                                    onClearAll = vm::clearLearnFilter,
+                                )
                             }
                         } else {
                             items(filtered, key = { "result:${it.lesson.id}" }) { entry ->
@@ -445,7 +451,13 @@ private fun FilterResultBar(shown: Int, total: Int, hasFilters: Boolean, onClear
 }
 
 @Composable
-private fun LearnEmptyResult(onClear: () -> Unit) {
+private fun LearnEmptyResult(
+    hasQuery: Boolean,
+    hasFilters: Boolean,
+    onClearFilters: () -> Unit,
+    onClearQuery: () -> Unit,
+    onClearAll: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
@@ -456,12 +468,25 @@ private fun LearnEmptyResult(onClear: () -> Unit) {
         Text("Không tìm thấy bài tập phù hợp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Thử từ khóa khác hoặc bỏ bớt bộ lọc đang chọn.",
+            when {
+                hasFilters && hasQuery -> "Thử bỏ bớt bộ lọc đang chọn hoặc đổi từ khóa."
+                hasFilters -> "Chưa có bài nào khớp với bộ lọc đang chọn."
+                else -> "Thử từ khóa khác hoặc kiểm tra lại chính tả."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))
-        FilledTonalButton(onClick = onClear) { Text("Xóa bộ lọc") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (hasFilters) {
+                FilledTonalButton(onClick = onClearFilters) { Text("Xóa bộ lọc") }
+                if (hasQuery) {
+                    TextButton(onClick = onClearAll) { Text("Xóa tất cả") }
+                }
+            } else if (hasQuery) {
+                FilledTonalButton(onClick = onClearQuery) { Text("Xóa tìm kiếm") }
+            }
+        }
     }
 }
 
