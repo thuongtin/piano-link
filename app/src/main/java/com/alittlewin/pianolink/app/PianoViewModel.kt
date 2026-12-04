@@ -132,6 +132,8 @@ data class PlayerState(
     val lesson: LessonRef? = null,
     /** Click on this device's speaker on every beat while the app plays (not in wait mode). */
     val click: Boolean = false,
+    /** True while waiting through the silent pause before advancing to the next queue piece. */
+    val waitingNext: Boolean = false,
 )
 
 /** Snapshot for the live views. [wallNanos] lets the piano roll extrapolate between updates. */
@@ -261,8 +263,13 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var forgetOnIdle = false
     private val _queue = MutableStateFlow<PlayQueue?>(null)
     val queue: StateFlow<PlayQueue?> = _queue.asStateFlow()
+    private val gapLock = Any()
     /** True between two queue pieces: the idle gap must not stop the background service. */
-    @Volatile private var holdBackground = false
+    private var holdBackground = false
+    /** The silent pause between two queue pieces; cancelled by any manual change. */
+    private var gapJob: Job? = null
+    /** Monotonic counter so a manual cancellation cannot be raced by an in-flight finish. */
+    private var gapToken = 0L
     private var lastSaveNanos = 0L
 
     private val transport = BluetoothMidiTransport(app, object : BluetoothMidiTransport.Listener {
@@ -270,7 +277,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             val wasReady = _connection.value.ready
             _connection.value = ConnectionState(state, ready, connecting = !ready && state.startsWith("Đang"))
             if (ready && !wasReady) controller.connectionReady()
-            if (!ready) { _pianoVolume.value = PianoVolume(); _pianoMetronome.value = PianoMetronome(); releaseInput() }
+            if (!ready) {
+                if (wasReady) cancelGap(releaseHold = true)
+                _pianoVolume.value = PianoVolume(); _pianoMetronome.value = PianoMetronome(); releaseInput()
+            }
         }
         override fun onChannelMessage(status: Int, data1: Int, data2: Int) {
             // Only the user's keys are graded; the piano never receives anything for this.
@@ -301,6 +311,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         override fun onError(message: String) {
+            cancelGap(releaseHold = true)
             _connection.value = ConnectionState(message, ready = false)
             _pianoVolume.value = PianoVolume()
             _pianoMetronome.value = PianoMetronome()
@@ -322,9 +333,17 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
                 // Stop or the end of the piece rewinds; a lost connection keeps the place.
                 val finished = durationMicros > 0 && positionMicros >= durationMicros
                 if (owner != null) prefs.setPosition(owner, if (finished || forgetOnIdle) 0 else lastPositionUs)
-                if (finished && owner != null && _queue.value?.currentId == owner && practiceSession == null) {
-                    holdBackground = true
-                    viewModelScope.launch { nextInQueue() }
+                val q = _queue.value
+                if (finished && !forgetOnIdle && !rewindOnIdle && owner != null && q?.currentId == owner && practiceSession == null) {
+                    when {
+                        !q.hasNext -> {
+                            _queue.value = null
+                            cancelGap(releaseHold = true)
+                        }
+                        // A pause between pieces so the listener can tell where one ends and the next begins.
+                        transport.isReady() -> scheduleQueueGap(owner)
+                        else -> cancelGap(releaseHold = true)
+                    }
                 }
                 forgetOnIdle = false
                 activeId = null
@@ -349,9 +368,9 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             publish(position, mode == TransportMode.PLAYING)
             if (mode == TransportMode.PLAYING) scheduleClicks(position)
             else if (previous == TransportMode.PLAYING) { clickPositionUs = -1; click.cancel() }
-            if (mode == TransportMode.PLAYING) holdBackground = false
-            syncBackground(position)
-            if (mode == TransportMode.PLAYING && previous != TransportMode.PLAYING) startBackgroundService()
+            if (mode == TransportMode.PLAYING) synchronized(gapLock) { holdBackground = false }
+            val serviceRunning = syncBackground(position)
+            if (mode == TransportMode.PLAYING && previous != TransportMode.PLAYING && !serviceRunning) startBackgroundService()
         }
 
         override fun onPractice(session: PracticeSession, waiting: Boolean, positionMicros: Long) {
@@ -390,6 +409,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     init {
         PlaybackBridge.commands = object : PlaybackBridge.Commands {
             override fun playPause() = this@PianoViewModel.playPause()
+            override fun pause() = this@PianoViewModel.pauseIfPlaying()
             override fun stop() = this@PianoViewModel.stop()
             override fun seekTo(positionUs: Long) = this@PianoViewModel.seekTo(positionUs)
             override fun skipNext() = this@PianoViewModel.skipNext()
@@ -497,6 +517,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Copies a picked MIDI file into "Nhạc của tôi" and opens it. */
     fun importDocument(uri: Uri) {
+        cancelGap(releaseHold = true)
         val app = getApplication<Application>()
         _player.update { it.copy(loadingId = "import:$uri", error = null) }
         viewModelScope.launch {
@@ -536,6 +557,8 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays [pieces] in order (or one shuffled permutation of them) from the top of the first one. */
     fun playAll(pieces: List<Piece>, shuffle: Boolean, title: String) {
         if (pieces.isEmpty()) return
+        cancelGap(releaseHold = false)
+        synchronized(gapLock) { if (_player.value.mode != TransportMode.IDLE) holdBackground = true }
         val ids = pieces.map { it.id }.distinct()
         _queue.value = PlayQueue(title, if (shuffle) ids.shuffled() else ids, 0, shuffle)
         startQueueItem()
@@ -545,15 +568,79 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     fun skipNext() {
         val q = _queue.value ?: return
         if (!q.hasNext) return
-        holdBackground = _player.value.mode != TransportMode.IDLE
+        cancelGap(releaseHold = false)
+        synchronized(gapLock) { if (_player.value.mode != TransportMode.IDLE) holdBackground = true }
         _queue.value = q.copy(index = q.index + 1)
         startQueueItem()
     }
 
     fun clearQueue() {
+        cancelGap(releaseHold = true)
         if (_queue.value == null) return
         _queue.value = null
         releaseBackgroundHold()
+    }
+
+    /** Cancels any pending silent pause between queue pieces (e.g. when entering Learn or Live mode). */
+    fun cancelQueueGap() = cancelGap(releaseHold = true)
+
+    private fun isQueueGapActive(): Boolean = synchronized(gapLock) { gapJob?.isActive == true }
+
+    private fun syncWaitingNext() {
+        val waiting = isQueueGapActive()
+        _player.update { if (it.waitingNext == waiting) it else it.copy(waitingNext = waiting) }
+    }
+
+    private fun cancelGap(releaseHold: Boolean = false) {
+        val job: Job?
+        val released: Boolean
+        synchronized(gapLock) {
+            gapToken++
+            job = gapJob
+            gapJob = null
+            released = releaseHold && holdBackground
+            if (released) holdBackground = false
+        }
+        job?.cancel()
+        syncWaitingNext()
+        if (released) syncBackground(_live.value.positionUs)
+    }
+
+    private fun scheduleQueueGap(owner: String) {
+        val previous: Job?
+        val token: Long
+        synchronized(gapLock) {
+            token = ++gapToken
+            previous = gapJob
+            gapJob = null
+            holdBackground = true
+        }
+        previous?.cancel()
+        val job = viewModelScope.launch {
+            delay(QUEUE_GAP_MS)
+            val proceed = synchronized(gapLock) {
+                if (token != gapToken) false
+                else {
+                    gapJob = null
+                    true
+                }
+            }
+            if (!proceed) return@launch
+            syncWaitingNext()
+            if (_queue.value?.currentId == owner && transport.isReady()) nextInQueue()
+            else releaseBackgroundHold()
+        }
+        val keep = synchronized(gapLock) {
+            if (token == gapToken && job.isActive) {
+                gapJob = job
+                true
+            } else {
+                if (token == gapToken) holdBackground = false
+                false
+            }
+        }
+        if (!keep) job.cancel()
+        syncWaitingNext()
     }
 
     /** End of a queue piece: the next one, or the end of the queue. */
@@ -576,13 +663,19 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun releaseBackgroundHold() {
-        if (!holdBackground) return
-        holdBackground = false
-        syncBackground(_live.value.positionUs)
+        val released = synchronized(gapLock) {
+            if (!holdBackground) false
+            else {
+                holdBackground = false
+                true
+            }
+        }
+        if (released) syncBackground(_live.value.positionUs)
     }
 
     private fun load(piece: Piece, read: (Piece, String) -> ByteArray, autoplay: Boolean = false, lesson: LessonRef? = null) {
         val token = ++loadToken
+        cancelGap(releaseHold = !autoplay)
         cancelRun()
         // Keep the place of the piece we are leaving (the idle report below must not clear it).
         _player.value.loaded?.let { old ->
@@ -629,9 +722,13 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
                 applyPlaybackOptions(loaded)
                 publish(cueUs, false)
                 if (autoplay) {
-                    playPause()
-                    // Not connected: playback did not start, so nothing keeps the service alive.
-                    if (_player.value.mode == TransportMode.IDLE && !transport.isReady()) releaseBackgroundHold()
+                    if (_queue.value?.currentId == piece.id) {
+                        playPause()
+                        // Not connected: playback did not start, so nothing keeps the service alive.
+                        if (_player.value.mode == TransportMode.IDLE && !transport.isReady()) releaseBackgroundHold()
+                    } else {
+                        releaseBackgroundHold()
+                    }
                 }
             }.onFailure { e ->
                 _player.update { it.copy(loadingId = null, error = "Không mở được bản nhạc: ${e.message}") }
@@ -664,8 +761,9 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     fun playPause() {
         // Play during the count-in cancels the run instead of starting a second one.
         if (cancelRun()) return
+        cancelGap(releaseHold = false)
         val s = _player.value
-        val loaded = s.loaded ?: return
+        val loaded = s.loaded ?: run { releaseBackgroundHold(); return }
         when (s.mode) {
             TransportMode.PLAYING -> controller.pause()
             TransportMode.PAUSED -> if (ensureReady()) { activeId = loaded.piece.id; controller.resume() }
@@ -674,6 +772,8 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
                 activeId = loaded.piece.id
                 _player.update { it.copy(resumedFromUs = null) }
                 controller.play(loaded.performance, cueUs)
+            } else {
+                releaseBackgroundHold()
             }
         }
     }
@@ -696,15 +796,20 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stop() {
         cancelRun()
+        cancelGap(releaseHold = true)
         rewindOnIdle = true; forgetOnIdle = true; cueUs = 0; lastPositionUs = 0
         _player.value.loaded?.let { prefs.setPosition(it.piece.id, 0) }
         _player.update { it.copy(resumedFromUs = null) }
         controller.stop()
     }
 
-    fun pauseIfPlaying() { if (_player.value.mode == TransportMode.PLAYING) controller.pause() }
+    fun pauseIfPlaying() {
+        cancelGap(releaseHold = true)
+        if (_player.value.mode == TransportMode.PLAYING) controller.pause()
+    }
 
     fun seekTo(positionUs: Long) {
+        cancelGap(releaseHold = true)
         val loaded = _player.value.loaded ?: return
         val target = positionUs.coerceIn(0, loaded.durationUs)
         if (practiceSession != null) { marks?.reset(); publishMarks() }
@@ -1016,6 +1121,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             _latencyTest.value = LatencyTest(failed = "Chưa kết nối đàn. Chờ kết nối xong rồi bấm Đo lại.")
             return
         }
+        cancelGap(releaseHold = true)
         metronome.stop()
         probing = true
         _latencyTest.value = LatencyTest(running = true, beats = PROBE_BEATS)
@@ -1076,7 +1182,9 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun startRun(config: PracticeConfig?) {
         val loaded = _player.value.loaded ?: return
+        cancelGap(releaseHold = true)
         if (!ensureReady()) return
+        clearQueue()
         cancelRun()
         metronome.stop()
         runJob = viewModelScope.launch {
@@ -1125,9 +1233,11 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun beginPractice(config: PracticeConfig) {
         val loaded = _player.value.loaded ?: return
+        cancelGap(releaseHold = true)
         val rhythm = config.mode == PracticeSession.MODE_RHYTHM
         if (!rhythm || _player.value.mode != TransportMode.IDLE || beatGrid == null) { startPractice(config); return }
         if (!ensureReady()) return
+        clearQueue()
         cancelRun()
         metronome.stop()
         val silent = !loaded.canSplitHands || config.hands == 0b11
@@ -1207,13 +1317,33 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Background playback ----
     /** Mirrors the transport into [PlaybackBridge]; the foreground service follows it and stops when idle. */
-    private fun syncBackground(positionUs: Long) {
+    private fun syncBackground(positionUs: Long): Boolean {
         val s = _player.value
         val loaded = s.loaded
-        if (loaded == null || s.mode == TransportMode.IDLE) { if (!holdBackground) PlaybackBridge.publish(null); return }
+        if (loaded == null || s.mode == TransportMode.IDLE) {
+            val (holding, inGap) = synchronized(gapLock) { holdBackground to (gapJob?.isActive == true) }
+            if (!holding) return PlaybackBridge.publish(null)
+            if (loaded != null && inGap) {
+                val piece = loaded.piece
+                val q = _queue.value?.takeIf { it.currentId == piece.id }
+                return PlaybackBridge.publish(PlaybackBridge.NowPlaying(
+                    id = piece.id,
+                    title = piece.title,
+                    subtitle = listOf(piece.composer, piece.subtitle()).filter { it.isNotBlank() }.joinToString(" · "),
+                    mode = TransportMode.PAUSED,
+                    positionUs = 0,
+                    durationUs = loaded.durationUs,
+                    speedPermille = s.speedPermille,
+                    queueLabel = q?.label,
+                    hasNext = q?.hasNext == true,
+                    waitingNext = true,
+                ))
+            }
+            return true
+        }
         val piece = loaded.piece
         val q = _queue.value?.takeIf { it.currentId == piece.id }
-        PlaybackBridge.publish(PlaybackBridge.NowPlaying(
+        return PlaybackBridge.publish(PlaybackBridge.NowPlaying(
             id = piece.id,
             title = piece.title,
             subtitle = listOf(piece.composer, piece.subtitle()).filter { it.isNotBlank() }.joinToString(" · "),
@@ -1234,6 +1364,8 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        cancelGap(releaseHold = false)
+        synchronized(gapLock) { holdBackground = false }
         PlaybackBridge.commands = null
         PlaybackBridge.publish(null)
         metronome.stop()
@@ -1246,6 +1378,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         const val MAX_FILE_BYTES = 8 * 1024 * 1024
         private const val RESUME_MIN_US = 5_000_000L
         private const val SAVE_EVERY_NANOS = 5_000_000_000L
+        private const val QUEUE_GAP_MS = 10_000L
         private const val PROGRESSIVE_ACCURACY = 90
         private const val PROGRESSIVE_STEP = 50
         private const val STOP_TIMEOUT_MS = 3000L

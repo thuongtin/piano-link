@@ -32,6 +32,27 @@ Cấu hình đáng chú ý trong `app/build.gradle`:
 - `androidResources { noCompress += ['pln'] }`: giữ file `.pln` không nén để đọc trực tiếp.
 - `minifyEnabled false` cho bản release; repo chưa cấu hình ký phát hành (`*.keystore` nằm trong `.gitignore`).
 
+### Ghép thêm kho nhạc cục bộ (`libraryOverlayDir`)
+
+Nếu bạn có một thư mục kho nhạc riêng ngoài repo (cùng cấu trúc `catalog.json`, `scores/`, `notes/`, `midi/`), có thể ghép vào APK khi build mà không chỉnh sửa `app/src/main/assets/`:
+
+```sh
+./gradlew :app:assembleDebug -PlibraryOverlayDir=/path/to/extra-library
+```
+
+Hoặc khai báo trong `local.properties` ở thư mục gốc repo (file này đã nằm trong `.gitignore`):
+
+```properties
+libraryOverlayDir=/path/to/extra-library
+```
+
+Cơ chế hoạt động:
+
+- Khi không truyền `libraryOverlayDir` (hoặc truyền rỗng `-PlibraryOverlayDir=` để tạm tắt giá trị trong `local.properties`), bản build dùng nguyên kho nhạc công khai trong `app/src/main/assets/library`.
+- Khi có `libraryOverlayDir`, Gradle trộn `app/src/main/assets` với phần kho nhạc thư viện (`catalog.json`, `scores/`, `notes/`, `midi/`) từ thư mục overlay vào thư mục sinh tạm dưới `app/build/generated/`, gộp `catalog.json` theo từng `id` (mục trong overlay ghi đè mục trùng `id` và bổ sung mục mới), kiểm tra các đường dẫn file tham chiếu tồn tại, và vẫn giữ nguyên quy tắc `noCompress` cho mọi file `.pln`.
+- Thư mục `learn/` (khóa học và `curriculum.json`) **luôn được giữ nguyên từ Git repo** và không bị ghi đè ngay cả khi thư mục overlay có chứa thư mục con `learn/`.
+- Thư mục nguồn overlay chỉ được đọc, không bị sửa đổi; build sẽ báo lỗi rõ ràng nếu đường dẫn không tồn tại hoặc thiếu `catalog.json`.
+
 ## 3. Cài lên thiết bị
 
 ```sh

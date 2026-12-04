@@ -509,7 +509,7 @@ private fun TransportButtons(vm: PianoViewModel, player: PlayerState, positionUs
             if (player.mode == TransportMode.PLAYING) Icon(Icons.Rounded.Pause, "Tạm dừng", Modifier.size(icon))
             else Icon(Icons.Rounded.PlayArrow, "Phát", Modifier.size(icon))
         }
-        IconButton(onClick = vm::stop, enabled = player.mode != TransportMode.IDLE || positionUs > 0) {
+        IconButton(onClick = vm::stop, enabled = player.mode != TransportMode.IDLE || positionUs > 0 || player.waitingNext) {
             Icon(Icons.Rounded.Stop, "Dừng")
         }
         IconButton(onClick = { vm.skip(5_000_000) }) { Icon(Icons.Rounded.Forward5, "Tới 5 giây") }

@@ -1,8 +1,161 @@
+import groovy.json.JsonGenerator
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.inject.Inject
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.plugin.compose'
 }
+
+abstract class StageLibraryOverlayTask extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getBaseAssetsDir()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getOverlayLibraryDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputAssetsDir()
+
+    @Inject
+    abstract FileSystemOperations getFs()
+
+    @TaskAction
+    void stage() {
+        File outDir = outputAssetsDir.get().asFile
+        File baseDir = baseAssetsDir.get().asFile
+        File overlayDir = overlayLibraryDir.get().asFile
+
+        fs.sync {
+            from(baseDir) { exclude('**/.DS_Store') }
+            into(outDir)
+        }
+        fs.copy {
+            from(overlayDir) {
+                include('scores/**', 'notes/**', 'midi/**')
+                exclude('**/.DS_Store')
+            }
+            into(new File(outDir, 'library'))
+            includeEmptyDirs = false
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
+
+        File baseCatalogFile = new File(baseDir, 'library/catalog.json')
+        File overlayCatalogFile = new File(overlayDir, 'catalog.json')
+        def slurper = new JsonSlurper()
+        Map baseCatalog = parseCatalog(slurper, baseCatalogFile, 'base')
+        Map overlayCatalog = parseCatalog(slurper, overlayCatalogFile, 'overlay')
+
+        Map<String, Map> mergedEntries = new LinkedHashMap<>()
+        addEntries(mergedEntries, baseCatalog.entries as List, 'base')
+        addEntries(mergedEntries, overlayCatalog.entries as List, 'overlay')
+
+        Path stagedLibRoot = new File(outDir, 'library').toPath().toAbsolutePath().normalize()
+        mergedEntries.values().each { Map entry ->
+            ['kind', 'composer', 'title', 'license'].each { String field ->
+                if (!(entry[field] instanceof String)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' is missing required string '${field}'")
+                }
+            }
+            [score: 'scores', notes: 'notes', midi: 'midi'].each { String field, String subdir ->
+                def ref = entry[field]
+                if (ref == null) return
+                if (!(ref instanceof Map)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' has non-object '${field}' descriptor")
+                }
+                if (!(ref.path instanceof String) || !(ref.path as String).trim()) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' references missing or invalid ${field}.path: ${ref.path}")
+                }
+                Path allowedRoot = stagedLibRoot.resolve(subdir)
+                Path target = stagedLibRoot.resolve(ref.path as String).normalize()
+                if (!target.startsWith(allowedRoot) || !Files.isRegularFile(target)) {
+                    throw new GradleException("Merged catalog entry '${entry.id}' references missing or invalid ${field}.path: ${ref.path}")
+                }
+            }
+        }
+
+        Map<String, Object> mergedCatalog = new LinkedHashMap<>(baseCatalog)
+        overlayCatalog.each { k, v ->
+            if (k != 'entries') mergedCatalog.put(k.toString(), v)
+        }
+        mergedCatalog.put('entries', new ArrayList<>(mergedEntries.values()))
+
+        def generator = new JsonGenerator.Options().disableUnicodeEscaping().build()
+        File outCatalogFile = new File(outDir, 'library/catalog.json')
+        outCatalogFile.parentFile.mkdirs()
+        outCatalogFile.setText(generator.toJson(mergedCatalog) + '\n', 'UTF-8')
+    }
+
+    private static Map parseCatalog(JsonSlurper slurper, File file, String label) {
+        if (!file.isFile()) throw new GradleException("Missing ${label} catalog.json: ${file}")
+        def parsed
+        try {
+            parsed = slurper.parse(file, 'UTF-8')
+        } catch (Exception e) {
+            throw new GradleException("Failed to parse ${label} catalog.json (${file}): ${e.message}", e)
+        }
+        if (!(parsed instanceof Map) || !(parsed.entries instanceof List)) {
+            throw new GradleException("Invalid ${label} catalog.json (${file}): expected JSON object with 'entries' array")
+        }
+        return parsed as Map
+    }
+
+    private static void addEntries(Map<String, Map> target, List entries, String label) {
+        entries.eachWithIndex { item, idx ->
+            if (!(item instanceof Map) || !(item.id instanceof String) || !(item.id as String).trim()) {
+                throw new GradleException("Invalid ${label} catalog entry at index ${idx}: missing non-empty string 'id'")
+            }
+            target.put(item.id as String, item as Map)
+        }
+    }
+}
+
+def resolveLibraryOverlayDir = {
+    String raw = null
+    if (project.hasProperty('libraryOverlayDir')) {
+        raw = project.property('libraryOverlayDir')?.toString()?.trim()
+    } else {
+        File localProps = rootProject.file('local.properties')
+        if (localProps.isFile()) {
+            def props = new Properties()
+            localProps.withReader('UTF-8') { props.load(it) }
+            raw = props.getProperty('libraryOverlayDir')?.trim()
+        }
+    }
+    if (!raw) return null
+    File candidate = new File(raw)
+    if (!candidate.isAbsolute()) {
+        candidate = new File(rootProject.projectDir, raw)
+    }
+    if (!candidate.exists()) {
+        throw new GradleException("libraryOverlayDir does not exist: ${candidate}")
+    }
+    if (!candidate.isDirectory()) {
+        throw new GradleException("libraryOverlayDir is not a directory: ${candidate}")
+    }
+    if (!new File(candidate, 'catalog.json').isFile()) {
+        throw new GradleException("libraryOverlayDir must contain catalog.json: ${candidate}")
+    }
+    File canonicalOverlay = candidate.canonicalFile
+    File canonicalBaseAssets = file('src/main/assets').canonicalFile
+    File canonicalBuildDir = layout.buildDirectory.get().asFile.canonicalFile
+    def overlaps = { File a, File b ->
+        a == b || a.path.startsWith(b.path + File.separator) || b.path.startsWith(a.path + File.separator)
+    }
+    if (overlaps(canonicalOverlay, canonicalBaseAssets)) {
+        throw new GradleException("libraryOverlayDir must be outside app/src/main/assets: ${candidate}")
+    }
+    if (overlaps(canonicalOverlay, canonicalBuildDir)) {
+        throw new GradleException("libraryOverlayDir must be outside the build directory: ${candidate}")
+    }
+    return canonicalOverlay
+}
+
 android {
     namespace 'com.alittlewin.pianolink'
     compileSdk 36
@@ -23,6 +176,20 @@ android {
     androidResources { noCompress += ['pln'] }
     lint { abortOnError true }
 }
+
+File resolvedOverlayDir = resolveLibraryOverlayDir()
+if (resolvedOverlayDir != null) {
+    android.sourceSets.main.assets.setSrcDirs([])
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        String capName = variant.name.substring(0, 1).toUpperCase(Locale.ROOT) + variant.name.substring(1)
+        def stageTask = tasks.register("stage${capName}LibraryOverlayAssets", StageLibraryOverlayTask) {
+            baseAssetsDir.set(layout.projectDirectory.dir('src/main/assets'))
+            overlayLibraryDir.set(resolvedOverlayDir)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(stageTask) { it.outputAssetsDir }
+    }
+}
+
 kotlin { jvmToolchain(17) }
 dependencies {
     def bom = platform('androidx.compose:compose-bom:2026.06.01')
