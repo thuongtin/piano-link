@@ -59,8 +59,13 @@ class MainActivity : ComponentActivity() {
     private val vm: PianoViewModel by viewModels()
     private lateinit var scoreHost: ScoreWebHost
 
+    // enableEdgeToEdge keeps the styles of its first call and applies them again on every
+    // configuration change, so that call must already read the app's theme, not the device's.
+    private var darkBars = false
+    private val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkBars }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(barStyle, barStyle)
         super.onCreate(savedInstanceState)
         scoreHost = ScoreWebHost(this)
         scoreHost.onMeasureTap = vm::seekMeasure
@@ -72,8 +77,8 @@ class MainActivity : ComponentActivity() {
             val dark = isDark(mode)
             // The system bar icons follow the app's theme, which may differ from the device's.
             SideEffect {
-                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(bars, bars)
+                darkBars = dark
+                enableEdgeToEdge(barStyle, barStyle)
             }
             PianoLinkTheme(dark) { Root(vm, scoreHost) }
         }

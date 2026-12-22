@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -229,8 +227,7 @@ private fun TaskCard(
             Text(detail, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (strong) ink.copy(alpha = 0.85f) else colors.onSurfaceVariant)
             if (progress != null) {
-                Spacer(Modifier.weight(1f, fill = false).heightIn(min = 12.dp))
-                LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().height(5.dp), color = if (strong) ink else colors.primary,
+                LinearProgressIndicator({ progress }, Modifier.padding(top = 12.dp).fillMaxWidth().height(5.dp), color = if (strong) ink else colors.primary,
                     trackColor = ink.copy(alpha = 0.18f), gapSize = 0.dp, drawStopIndicator = {})
             }
         }
