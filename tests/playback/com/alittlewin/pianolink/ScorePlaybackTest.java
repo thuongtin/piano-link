@@ -250,6 +250,19 @@ public final class ScorePlaybackTest {
         check(is(paused.sent().get(mark2), 0x90, 66) && paused.sentAt().get(mark2) == 1000, "Resume at 3.0 s plays the 3.0 s note immediately");
         paused.at(10000);
         silent(paused.transport.acknowledged, "paused seek");
+
+        // Pairing suspends MIDI writes: the held note must be released before it may begin.
+        Session pair = new Session();
+        pair.player.play(scale(), 0); pair.at(1200);
+        boolean[] ran = {false};
+        pair.player.pauseAndDrain(() -> {
+            ran[0] = true;
+            check(pair.transport.isDrained(), "Drained before the follow-up runs");
+            check(count(pair.sent(), 0x80, 62) == 1, "Held note released before the follow-up runs");
+        });
+        pair.at(5000);
+        check(ran[0] && pair.pausedAt == 1_200_000, "Pauses in place, then runs the follow-up");
+        silent(pair.transport.acknowledged, "pause and drain");
     }
 
     private static void speed() throws Exception {

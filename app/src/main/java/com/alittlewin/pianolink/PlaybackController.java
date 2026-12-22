@@ -109,6 +109,22 @@ public final class PlaybackController {
         handler.post(() -> { onStopped = afterDrain; finish("Đã dừng", false); });
     }
     public void pause() { handler.post(this::pauseNow); }
+    /**
+     * Pauses any piece or delay test, waits until every release reached the piano, then runs
+     * [then] on the MIDI thread. Dropped when the link is lost first.
+     */
+    public void pauseAndDrain(Runnable then) {
+        handler.post(() -> {
+            if (probe != null) endProbe(probeToken, false);
+            drainThen(then);
+        });
+    }
+    private void drainThen(Runnable then) {
+        if (!transport.isReady()) return;
+        pauseNow(); // also catches a start that was itself waiting for the drain
+        if (transport.isDrained()) then.run();
+        else handler.postDelayed(() -> drainThen(then), 25);
+    }
     public void resume() { handler.post(this::resumeNow); }
     public void seek(long positionUs) { handler.post(() -> seekNow(positionUs)); }
     public void setSpeed(int permille) {
