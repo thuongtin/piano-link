@@ -10,8 +10,8 @@ Tài liệu này ghi lại những gì Piano Link gửi và nhận với đàn R
 |---|---|
 | BLE-MIDI service | `03b80e5a-ede8-4b33-a751-6ce34ec4c700` |
 | Characteristic I/O | `7772e5db-3868-4112-a1a9-f2669d106bf3` |
-| Quyền Android | `BLUETOOTH_CONNECT` (không scan, không vị trí) |
-| Cách chọn thiết bị | Từ danh sách thiết bị đã kết nối hoặc đã bond trong Android |
+| Quyền Android | `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (`neverForLocation`, không vị trí) |
+| Cách chọn thiết bị | Thiết bị đã kết nối hoặc đã bond trước; không có thì quét BLE-MIDI một lượt 6 giây khi người dùng bấm Kết nối |
 
 Ứng dụng mở một GATT client riêng trên liên kết vật lý dùng chung. FP-30 chỉ nhận một thiết bị trung tâm BLE tại một thời điểm, nên nếu một máy khác đang nối, kết nối sẽ thất bại.
 
@@ -67,7 +67,7 @@ Nguyên nhân: ứng dụng của Roland luôn gửi DT1 `01 00 03 06` = 1 ngay 
 
 ## 7. Chính sách an toàn
 
-- Không scan, không pair, không tạo bond, không reset adapter, không bật tắt Bluetooth.
+- Chỉ quét BLE-MIDI một lượt ngắn (6 giây) và chỉ ghép đôi khi bạn bấm nút; hộp thoại ghép đôi do Android hiện và bạn xác nhận. Không hủy ghép đôi, không reset adapter, không bật tắt Bluetooth.
 - Không ép ngắt kết nối của thiết bị khác.
 - Không gửi Program Change, Bank Select hay SysEx nào ngoài danh sách ở mục 3.
 - Không có quyền mạng.

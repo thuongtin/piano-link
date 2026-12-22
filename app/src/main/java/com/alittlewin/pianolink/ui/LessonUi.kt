@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,10 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Star
@@ -35,13 +35,11 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -60,6 +59,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.RolandParam
+import com.alittlewin.pianolink.app.ConnectionState
 import com.alittlewin.pianolink.app.CountIn
 import com.alittlewin.pianolink.app.PianoViewModel
 import com.alittlewin.pianolink.app.PlayerState
@@ -77,7 +79,6 @@ import com.alittlewin.pianolink.learn.LessonRef
 import com.alittlewin.pianolink.learn.LessonSteps
 import com.alittlewin.pianolink.learn.Metronome
 import com.alittlewin.pianolink.practice.PracticeConfig
-import com.alittlewin.pianolink.practice.PracticeSession
 import kotlin.math.roundToInt
 
 /** A metronome: the body, the base line and the pendulum. */
@@ -118,35 +119,6 @@ private fun tempoLabel(quarterBpm: Int, meter: String?): String {
     return if (compound) "${quarterBpm * 2 / 3} nhịp/phút (đen chấm dôi)" else "$quarterBpm nhịp/phút"
 }
 
-/** Heart toggle for a course lesson; shared across Learn, Player, LessonSheet and Library. */
-@Composable
-fun LessonFavoriteButton(
-    favorite: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    lessonTitle: String? = null,
-    iconSize: Dp = 24.dp,
-) {
-    val colors = MaterialTheme.colorScheme
-    val description = when {
-        favorite && !lessonTitle.isNullOrBlank() -> "Bỏ yêu thích bài tập: $lessonTitle"
-        favorite -> "Bỏ yêu thích bài tập"
-        !lessonTitle.isNullOrBlank() -> "Thêm vào yêu thích: $lessonTitle"
-        else -> "Thêm vào yêu thích"
-    }
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(48.dp),
-    ) {
-        Icon(
-            imageVector = if (favorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription = description,
-            modifier = Modifier.size(iconSize),
-            tint = if (favorite) colors.error else colors.onSurfaceVariant,
-        )
-    }
-}
-
 /** The lesson card of the player: what to learn, the tips, and the steps from listening to playing in time. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -157,11 +129,11 @@ fun LessonSheet(
     /** Keys of the steps passed in this lesson. */
     done: Set<String>,
     favorite: Boolean,
-    ready: Boolean,
+    connection: ConnectionState,
     canClick: Boolean,
     countIn: Boolean,
     onToggleFavorite: () -> Unit,
-    onConnect: () -> Unit,
+    onPiano: () -> Unit,
     onSpeed: (Int) -> Unit,
     onClick: (Boolean) -> Unit,
     onCountIn: (Boolean) -> Unit,
@@ -173,96 +145,90 @@ fun LessonSheet(
     val lesson = ref.lesson
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${ref.stage.level} · ${ref.stage.title} · Bài ${ref.number}", Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Stars(stars, size = 22.dp)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("${ref.stage.title} · Bài ${ref.number}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(lesson.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                }
+                Stars(stars, size = 24.dp)
+                FavoriteButton(favorite, lesson.title, onToggleFavorite)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(lesson.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                LessonFavoriteButton(favorite = favorite, onClick = onToggleFavorite)
-            }
-            if (lesson.goal.isNotBlank()) Text(lesson.goal, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+            if (lesson.goal.isNotBlank()) Text(lesson.goal, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
             lesson.tips.forEach { tip ->
                 Row(Modifier.padding(top = 6.dp)) {
-                    Box(Modifier.padding(top = 8.dp, end = 10.dp).size(6.dp).background(colors.primary, CircleShape))
-                    Text(tip, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Box(Modifier.padding(top = 9.dp, end = 12.dp).size(6.dp).background(colors.primary, CircleShape))
+                    Text(tip, style = MaterialTheme.typography.bodyMedium)
                 }
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 14.dp))
+            SettingLabel("Các bước", Modifier.padding(bottom = 4.dp))
+            if (!connection.ready) NeedPiano("Nối FP-30 để app phát mẫu trên đàn và nghe phím bạn bấm.", onPiano)
+            val steps = LessonSteps.of(lesson)
+            val next = LessonSteps.next(steps, done)
+            steps.forEachIndexed { i, step ->
+                val passed = step.key in done
+                val isNext = step === next
+                val ink = if (isNext) colors.onPrimaryContainer else colors.onSurface
+                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium,
+                    color = if (isNext) colors.primaryContainer else colors.surfaceContainerHigh, contentColor = ink) {
+                    Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(32.dp).background(if (passed) colors.primary else colors.surfaceContainerHighest, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            if (passed) Icon(Icons.Rounded.Check, "Đã đạt", Modifier.size(20.dp), tint = colors.onPrimary)
+                            else Text("${i + 1}", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text(step.title, style = MaterialTheme.typography.titleSmall)
+                            Text(step.detail, style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.85f))
+                        }
+                        // Without the piano no step can run: the notice above carries the one button that helps.
+                        if (connection.ready) {
+                            val label = if (step.config == null) "Nghe" else if (passed) "Tập lại" else "Tập"
+                            val run = { onRun(step.config); onDismiss() }
+                            if (isNext) Button(onClick = run, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
+                            else OutlinedButton(onClick = run, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
+                        }
+                    }
+                }
+            }
+            Text("Một bước đạt khi đàn hết bài, không đặt đoạn lặp. Sao chỉ tính khi đàn đủ các tay của bài.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+
             val bpm = lesson.bpm?.let { " · ${(it * player.speedPermille / 1000f).roundToInt()} nhịp/phút" }.orEmpty()
-            Text("Tốc độ: ${player.speedPermille / 10}%$bpm", style = MaterialTheme.typography.titleSmall)
+            SettingLabel("Tốc độ: ${player.speedPermille / 10}%$bpm")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(500, 600, 750, 900, 1000).forEach { p ->
                     FilterChip(selected = player.speedPermille == p, onClick = { onSpeed(p) }, label = { Text("${p / 10}%") })
                 }
             }
             if (canClick) {
-                ToggleRow("Gõ nhịp trên máy này", "Tiếng tích ở mỗi phách khi bài chạy (loa của máy, không phải của đàn).", player.click, onClick)
-                ToggleRow("Đếm vào một ô nhịp", "Đếm trước khi nghe mẫu và khi tập theo nhịp.", countIn, onCountIn)
+                SwitchRow("Gõ nhịp trên máy này", "Tiếng tích ở mỗi phách khi bài chạy, phát ở loa của máy.", player.click, onClick)
+                SwitchRow("Đếm vào một ô nhịp", "Đếm trước khi nghe mẫu và khi tập theo nhịp.", countIn, onCountIn)
             }
-
-            Text("Các bước", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-            if (!ready) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Cần nối FP-30: app phát mẫu trên đàn và nghe phím bạn bấm.", Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.error)
-                    TextButton(onClick = onConnect) { Text("Kết nối") }
-                }
-            }
-            val steps = LessonSteps.of(lesson)
-            val next = LessonSteps.next(steps, done)
-            steps.forEachIndexed { i, step ->
-                val passed = step.key in done
-                val isNext = step === next
-                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(14.dp),
-                    color = if (isNext) colors.primaryContainer else colors.surfaceContainerHigh) {
-                    Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(28.dp).background(if (passed) colors.primary else colors.surfaceContainerHighest, CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            if (passed) Icon(Icons.Rounded.Check, "Đã đạt", Modifier.size(18.dp), tint = colors.onPrimary)
-                            else Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                        }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(if (isNext) "${step.title} · làm tiếp" else step.title, style = MaterialTheme.typography.titleSmall,
-                                color = if (isNext) colors.onPrimaryContainer else colors.onSurface)
-                            Text(step.detail, style = MaterialTheme.typography.bodySmall,
-                                color = if (isNext) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                        }
-                        val label = if (step.config == null) "Nghe" else if (passed) "Tập lại" else "Tập"
-                        if (isNext) Button(enabled = ready, onClick = { onRun(step.config); onDismiss() }) { Text(label) }
-                        else FilledTonalButton(enabled = ready, onClick = { onRun(step.config); onDismiss() }) { Text(label) }
-                    }
-                }
-            }
-            Text("Mỗi bước đạt khi đàn hết bài, không đặt đoạn lặp. Sao chỉ tính khi đàn đủ các tay của bài. Kết quả lưu trên máy này.",
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
 
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onDismiss(); onMore() }) { Text("Tùy chọn luyện tập khác") }
+                TextButton(onClick = { onDismiss(); onMore() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Cách tập khác") }
                 Spacer(Modifier.weight(1f))
-                val next = ref.next
-                if (next != null && onNext != null) {
-                    OutlinedButton(onClick = { onDismiss(); onNext(next) }) { Text("Bài tiếp", maxLines = 1) }
+                val following = ref.next
+                if (following != null && onNext != null) {
+                    FilledTonalButton(onClick = { onDismiss(); onNext(following) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Bài tiếp", maxLines = 1) }
                 }
             }
         }
     }
 }
 
+/** Why the buttons below need the piano, with the button that fixes it. */
 @Composable
-private fun ToggleRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun NeedPiano(text: String, onPiano: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer) {
+        Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer)
+            Button(onClick = onPiano, modifier = Modifier.heightIn(min = 48.dp)) { Text("Nối đàn") }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -316,7 +282,7 @@ fun MetronomeSheet(vm: PianoViewModel, onConnect: () -> Unit, onDismiss: () -> U
     val colors = MaterialTheme.colorScheme
     LaunchedEffect(connection.ready) { if (connection.ready) vm.refreshPianoMetronome() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Máy đếm nhịp", style = MaterialTheme.typography.titleLarge)
 
             Text("Trên máy này", style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(top = 12.dp))
@@ -324,9 +290,9 @@ fun MetronomeSheet(vm: PianoViewModel, onConnect: () -> Unit, onDismiss: () -> U
                 horizontalArrangement = Arrangement.Center) {
                 FilledTonalIconButton(onClick = { vm.metronome.setBpm(state.bpm - 1) }) { Icon(Icons.Rounded.Remove, "Giảm tempo") }
                 Column(Modifier.width(168.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${state.bpm}", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.SemiBold)
-                    Text("nhịp/phút · ${tempoName(state.bpm)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-                        maxLines = 1)
+                    Text("${state.bpm}", style = MaterialTheme.typography.displayMedium)
+                    Text("nhịp/phút", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(tempoName(state.bpm), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
                 }
                 FilledTonalIconButton(onClick = { vm.metronome.setBpm(state.bpm + 1) }) { Icon(Icons.Rounded.Add, "Tăng tempo") }
             }
@@ -356,7 +322,7 @@ fun MetronomeSheet(vm: PianoViewModel, onConnect: () -> Unit, onDismiss: () -> U
                     Text(if (state.running) "Dừng" else "Bắt đầu")
                 }
             }
-            Text("Tiếng tích phát ở loa máy này theo âm lượng media. Dùng khi tự tập chạy ngón hoặc âm giai mà không cần app đàn mẫu.",
+            Text("Tiếng tích phát ở loa máy này theo âm lượng media. Muốn nghe cả tiếng piano và chỉnh riêng từng phần, mở Đàn trực tiếp.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 
             HorizontalDivider(Modifier.padding(vertical = 14.dp))

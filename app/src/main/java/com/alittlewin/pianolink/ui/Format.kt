@@ -1,6 +1,8 @@
 package com.alittlewin.pianolink.ui
 
+import androidx.compose.foundation.layout.size
 import com.alittlewin.pianolink.library.Piece
+import kotlinx.coroutines.flow.drop
 
 fun formatDuration(ms: Long): String {
     val total = (ms + 500) / 1000
@@ -31,12 +33,3 @@ fun Piece.metaLine(): String = listOfNotNull(
     meter,
     if (durationMs > 0) formatDuration(durationMs) else null,
 ).joinToString(" · ")
-
-fun composerInitials(name: String): String {
-    val words = name.replace(".", " ").split(' ').filter { it.isNotBlank() && it[0].isLetter() }
-    return when {
-        words.isEmpty() -> "?"
-        words.size == 1 -> words[0].take(2)
-        else -> "${words.first()[0]}${words.last()[0]}"
-    }.uppercase()
-}

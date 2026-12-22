@@ -35,6 +35,7 @@ import com.alittlewin.pianolink.learn.Stage
 import com.alittlewin.pianolink.library.CatalogLoader
 import com.alittlewin.pianolink.library.LibraryFilter
 import com.alittlewin.pianolink.library.LibraryPrefs
+import com.alittlewin.pianolink.library.ThemeMode
 import com.alittlewin.pianolink.library.Piece
 import com.alittlewin.pianolink.library.UserLibrary
 import com.alittlewin.pianolink.midi.MidiFile
@@ -60,7 +61,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -175,6 +178,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     private val _favorites = MutableStateFlow(prefs.favorites())
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
     private val _recent = MutableStateFlow(prefs.recent())
+    /** Ids of the last opened library pieces, newest first. */
+    val recent: StateFlow<List<String>> = _recent.asStateFlow()
+    private val _themeMode = MutableStateFlow(prefs.themeMode)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val filter = MutableStateFlow(LibraryFilter())
     val visible: StateFlow<List<Piece>> = combine(_pieces, filter, _favorites, _recent) { all, f, fav, rec -> f.apply(all, fav, rec) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -474,15 +481,32 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     init {
         PlaybackBridge.commands = bridgeCommands
         controller.setInputLatencyMs(profiles.inputLatencyMs)
+        prefs.rhythm()?.let(rhythmPractice::restore)
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { CatalogLoader.load(app.assets) } }
+            // Sliders emit on every pixel: write once they rest.
+            rhythmPractice.settings.drop(1).collectLatest { delay(SAVE_RHYTHM_MS); prefs.setRhythm(it) }
+        }
+        loadLibrary()
+    }
+
+    /** Reads the bundled catalog and the course; also the "Thử lại" of the error state. */
+    fun loadLibrary() {
+        val assets = getApplication<Application>().assets
+        _catalogError.value = null
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { CatalogLoader.load(assets) } }
                 .onSuccess { catalog = it; refreshMine() }
-            runCatching { withContext(Dispatchers.IO) { Curriculum.load(app.assets) } }
-                .onSuccess { all -> _stages.value = Curriculum.available(all, catalog.mapTo(HashSet()) { it.id }) }
-                .onFailure { Log.w("PianoLinkLearn", "curriculum not loaded: ${it.message}") }
                 .onFailure { _catalogError.value = "Không đọc được thư viện: ${it.message}" }
+            runCatching { withContext(Dispatchers.IO) { Curriculum.load(assets) } }
+                .onSuccess { all -> _stages.value = Curriculum.available(all, catalog.mapTo(HashSet()) { it.id }) }
+                .onFailure {
+                    Log.w("PianoLinkLearn", "curriculum not loaded: ${it.message}")
+                    if (_catalogError.value == null) _catalogError.value = "Không đọc được khóa học: ${it.message}"
+                }
         }
     }
+
+    fun setThemeMode(mode: ThemeMode) { prefs.themeMode = mode; _themeMode.value = mode }
 
     // ---- Connection ----
     fun connect() {
@@ -880,6 +904,20 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         rhythmPractice.start()
         // Playback callbacks can race the user action on the MIDI thread.
         if (_player.value.mode != TransportMode.IDLE) rhythmPractice.stop()
+    }
+
+    /** "Dừng bài và bắt đầu": ends playback or the count-in, keeping the place in the piece, then starts the rhythm. */
+    fun stopPlaybackAndStartRhythm() {
+        cancelRun()
+        cancelGap(releaseHold = true)
+        clearQueue()
+        viewModelScope.launch {
+            if (_player.value.mode != TransportMode.IDLE) {
+                controller.stop()
+                withTimeoutOrNull(STOP_TIMEOUT_MS) { _player.first { it.mode == TransportMode.IDLE } } ?: return@launch
+            }
+            startRhythmPractice()
+        }
     }
 
     // ---- Transport ----
@@ -1524,6 +1562,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         private const val PROGRESSIVE_ACCURACY = 90
         private const val PROGRESSIVE_STEP = 50
         private const val STOP_TIMEOUT_MS = 3000L
+        private const val SAVE_RHYTHM_MS = 400L
         /** Delay test: C6, high enough to stand apart from the keys the user strikes. */
         private const val PROBE_PITCH = 84
         const val PROBE_BEATS = 12

@@ -7,20 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,8 +27,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.app.PianoViewModel
+import kotlinx.coroutines.flow.first
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(vm: PianoViewModel, onBack: () -> Unit) {
     val pieces by vm.pieces.collectAsStateWithLifecycle()
@@ -51,17 +45,11 @@ fun AboutScreen(vm: PianoViewModel, onBack: () -> Unit) {
         pieces.groupBy { it.provider to it.license }.map { (k, v) -> Triple(k.first, k.second, v) }.sortedByDescending { it.third.size }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Nguồn nhạc và bản quyền") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Quay lại") } },
-            )
-        },
-    ) { padding ->
+    val margin = windowSize().margin
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Nguồn nhạc và bản quyền", onBack = onBack, backLabel = "Về Cài đặt")
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).navigationBarsPadding(),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = margin).widthIn(max = 840.dp).navigationBarsPadding(),
         ) {
             Text("Piano Link $version", style = MaterialTheme.typography.titleMedium)
             Text("Ứng dụng cá nhân phát nhạc trên Roland FP-30 qua Bluetooth MIDI đã ghép đôi sẵn.",
@@ -104,7 +92,7 @@ fun AboutScreen(vm: PianoViewModel, onBack: () -> Unit) {
                     "Ngoại lệ duy nhất: khi bạn kéo thanh \"Âm lượng đàn\", app gửi lệnh Roland Master Volume (DT1 01 00 02 13, giá trị 0-100), kèm lệnh báo \"app đã kết nối\" (DT1 01 00 03 06) như Roland Piano App trước lần ghi đầu tiên. Khi kết nối, app chỉ đọc âm lượng hiện tại (RQ1), không ghi.",
                     "Tốc độ và lực nhấn chỉ thay đổi trong app; khi dừng, app nhả mọi nốt và pedal đang giữ.",
                     "Bài vẫn phát khi bạn rời app hoặc tắt màn hình; điều khiển ở thông báo và màn hình khóa. Mất Bluetooth thì bài dừng; vuốt app khỏi danh sách gần đây thì app dừng bài và nhả mọi nốt.",
-                    "Không ghép đôi, hủy ghép đôi hay bật tắt Bluetooth; dùng lại kết nối có sẵn. Roland Piano App và dữ liệu của nó giữ nguyên.",
+                    "Chỉ tìm đàn và ghép đôi khi bạn bấm nút; không hủy ghép đôi, không bật tắt Bluetooth. Roland Piano App và dữ liệu của nó giữ nguyên.",
                     "Màn \"Đàn trực tiếp\" chỉ đọc các nốt và pedal bạn đàn trên FP-30 để hiển thị; màn này không gửi gì tới đàn.",
                     "Luyện tập chỉ đọc phím bạn bấm để chấm điểm; app vẫn chỉ gửi nốt và pedal của tay bạn không tập. Kết quả lưu trên máy này.",
                 ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) }
@@ -132,8 +120,8 @@ private fun Heading(text: String) {
 @Composable
 private fun Card(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-    ) { Column(Modifier.padding(14.dp)) { content() } }
+    ) { Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { content() } }
 }

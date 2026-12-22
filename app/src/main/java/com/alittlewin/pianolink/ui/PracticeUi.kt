@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +30,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -40,9 +41,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.alittlewin.pianolink.app.ConnectionState
 import com.alittlewin.pianolink.app.LessonAward
 import com.alittlewin.pianolink.app.LoadedPiece
 import com.alittlewin.pianolink.app.PlayerState
@@ -69,8 +72,8 @@ fun modeLabel(mode: Int): String = if (mode == PracticeSession.MODE_WAIT) "Chờ
 fun PracticeSheet(
     player: PlayerState,
     loaded: LoadedPiece,
-    ready: Boolean,
-    onConnect: () -> Unit,
+    connection: ConnectionState,
+    onPiano: () -> Unit,
     onSpeed: (Int) -> Unit,
     onStart: (PracticeConfig) -> Unit,
     onStop: () -> Unit,
@@ -81,7 +84,7 @@ fun PracticeSheet(
     var hands by rememberSaveable { mutableIntStateOf(if (loaded.canSplitHands) current?.hands ?: RIGHT else 0b11) }
     var progressive by rememberSaveable { mutableStateOf(current?.progressive ?: false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Luyện tập", style = MaterialTheme.typography.titleLarge)
             Text("Bạn đàn trên FP-30, app nghe phím bạn bấm và chấm điểm. Tay còn lại do app phát trên đàn như bình thường.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -119,14 +122,7 @@ fun PracticeSheet(
                     FilterChip(selected = player.speedPermille == p, onClick = { onSpeed(p) }, label = { Text("${p / 10}%") })
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Tăng tốc dần", style = MaterialTheme.typography.bodyLarge)
-                    Text("Khi lặp một đoạn: mỗi lượt đúng từ 90% trở lên, tốc độ tăng 5% cho tới 100%.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = progressive, onCheckedChange = { progressive = it })
-            }
+            SwitchRow("Tăng tốc dần", "Khi lặp một đoạn: mỗi lượt đúng từ 90% trở lên, tốc độ tăng 5% cho tới 100%.", progressive) { progressive = it }
             if (player.loop == null) {
                 Text("Mẹo: đặt đoạn lặp (nút lặp A-B) để tập một đoạn khó nhiều lượt và xem điểm từng lượt.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,16 +130,10 @@ fun PracticeSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            if (!ready) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Cần nối FP-30 để app nghe được phím bạn bấm.", Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onConnect) { Text("Kết nối") }
-                }
-            }
+            if (!connection.ready) NeedPiano("Cần nối FP-30 để app nghe được phím bạn bấm.", onPiano)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-                if (current != null) OutlinedButton(onClick = { onStop(); onDismiss() }) { Text("Tắt luyện tập") }
-                Button(enabled = ready, onClick = { onStart(PracticeConfig(mode, hands, progressive)); onDismiss() }) {
+                if (current != null) OutlinedButton(onClick = { onStop(); onDismiss() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Tắt luyện tập") }
+                if (connection.ready) Button(onClick = { onStart(PracticeConfig(mode, hands, progressive)); onDismiss() }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (current != null) "Tập lại với lựa chọn này" else "Bắt đầu tập")
                 }
             }

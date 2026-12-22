@@ -2,32 +2,58 @@ package com.alittlewin.pianolink
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.app.PianoViewModel
 import com.alittlewin.pianolink.app.TransportMode
+import com.alittlewin.pianolink.learn.Lesson
+import com.alittlewin.pianolink.learn.RhythmStatus
+import com.alittlewin.pianolink.library.Piece
 import com.alittlewin.pianolink.ui.AboutScreen
+import com.alittlewin.pianolink.ui.AppShell
+import com.alittlewin.pianolink.ui.ConnectionSheet
+import com.alittlewin.pianolink.ui.HomeScreen
 import com.alittlewin.pianolink.ui.LearnScreen
 import com.alittlewin.pianolink.ui.LibraryScreen
 import com.alittlewin.pianolink.ui.LiveScreen
+import com.alittlewin.pianolink.ui.MiniPlayer
 import com.alittlewin.pianolink.ui.PianoLinkTheme
+import com.alittlewin.pianolink.ui.Place
 import com.alittlewin.pianolink.ui.PlayerScreen
 import com.alittlewin.pianolink.ui.ScoreWebHost
+import com.alittlewin.pianolink.ui.SettingsScreen
+import com.alittlewin.pianolink.ui.isDark
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: PianoViewModel by viewModels()
@@ -41,7 +67,16 @@ class MainActivity : ComponentActivity() {
         scoreHost.setTint(vm.prefs.handTint)
         scoreHost.setFollow(vm.prefs.followScore)
         scoreHost.setScale(vm.prefs.sheetScale)
-        setContent { PianoLinkTheme { Root(vm, scoreHost) } }
+        setContent {
+            val mode by vm.themeMode.collectAsStateWithLifecycle()
+            val dark = isDark(mode)
+            // The system bar icons follow the app's theme, which may differ from the device's.
+            SideEffect {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            PianoLinkTheme(dark) { Root(vm, scoreHost) }
+        }
     }
 
     override fun onStop() {
@@ -56,12 +91,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIBRARY, PLAYER, ABOUT, LIVE, LEARN }
-
 @Composable
 private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
-    var screen by rememberSaveable { mutableStateOf(Screen.LIBRARY) }
-    var playerReturnScreen by rememberSaveable { mutableStateOf(Screen.LIBRARY) }
+    // One of the four places is always underneath; the player and the settings open over it.
+    var place by rememberSaveable { mutableStateOf(Place.HOME) }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showPiano by rememberSaveable { mutableStateOf(false) }
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val rhythm by vm.rhythmPractice.status.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
     val metronome by vm.metronome.state.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -94,7 +133,7 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
         else userConnectPermissions.launch(missing.toTypedArray())
     }
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { vm.importDocument(uri); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER }
+        if (uri != null) { vm.importDocument(uri); showPlayer = true }
     }
     LaunchedEffect(Unit) { autoConnect() }
 
@@ -113,40 +152,73 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
         onDispose { }
     }
 
-    // Return to whichever screen opened the player (Learn vs Library, including course search results).
-    val leavePlayer = { screen = playerReturnScreen }
-    val leaveLive = { vm.rhythmPractice.stop(); screen = Screen.LIBRARY }
-    BackHandler(enabled = screen != Screen.LIBRARY) {
-        when (screen) {
-            Screen.PLAYER -> leavePlayer()
-            Screen.LIVE -> leaveLive()
-            else -> screen = Screen.LIBRARY
+    val rhythmRunning = rhythm == RhythmStatus.STARTING || rhythm == RhythmStatus.PLAYING
+    val goTo = { target: Place ->
+        if (place == Place.LIVE && target != Place.LIVE) vm.rhythmPractice.stop()
+        // Someone about to play the piano should not have the next queued piece start under their hands.
+        if (target == Place.LIVE) vm.cancelQueueGap()
+        place = target
+    }
+    // One tap on the piano button both shows the state and starts connecting.
+    val openPiano = {
+        showPiano = true
+        if (!connection.ready && !connection.connecting && !connection.scanning) connect()
+    }
+    val open = { piece: Piece -> vm.open(piece); showPlayer = true }
+    val openLesson = { lesson: Lesson -> vm.openLesson(lesson); showPlayer = true }
+    val settings = { showSettings = true }
+
+    BackHandler(enabled = showPlayer || showSettings || place != Place.HOME) {
+        when {
+            showPlayer -> showPlayer = false
+            showAbout -> showAbout = false
+            showSettings -> showSettings = false
+            // The navigation is hidden while the beat runs: Back brings it back first.
+            place == Place.LIVE && rhythmRunning -> vm.rhythmPractice.stop()
+            else -> goTo(Place.HOME)
         }
     }
 
-    when (screen) {
-        Screen.LIBRARY -> LibraryScreen(
-            vm = vm,
-            onConnect = connect,
-            onOpen = { vm.open(it); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
-            onOpenLesson = { vm.openLesson(it); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
-            onPlayAll = { pieces, shuffle, title -> vm.playAll(pieces, shuffle, title); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
-            onShowPlayer = { playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER },
-            onOpenFile = { openDocument.launch(arrayOf("audio/midi", "audio/x-midi", "audio/mid", "application/x-midi", "application/octet-stream")) },
-            onAbout = { screen = Screen.ABOUT },
-            onLive = { vm.cancelQueueGap(); screen = Screen.LIVE },
-            onLearn = { vm.cancelQueueGap(); screen = Screen.LEARN },
-            onLearnWithQuery = { query -> vm.cancelQueueGap(); vm.openLearnWithQuery(query); screen = Screen.LEARN },
-            onLearnFavorites = { query -> vm.cancelQueueGap(); vm.openLearnFavorites(query); screen = Screen.LEARN },
-        )
-        Screen.PLAYER -> PlayerScreen(vm = vm, host = host, onConnect = connect, onBack = leavePlayer)
-        Screen.LEARN -> LearnScreen(
-            vm = vm,
-            onConnect = connect,
-            onOpen = { vm.openLesson(it); playerReturnScreen = Screen.LEARN; screen = Screen.PLAYER },
-            onBack = { screen = Screen.LIBRARY },
-        )
-        Screen.ABOUT -> AboutScreen(vm = vm, onBack = { screen = Screen.LIBRARY })
-        Screen.LIVE -> LiveScreen(vm = vm, onConnect = connect, onBack = leaveLive)
+    val saved = rememberSaveableStateHolder()
+    when {
+        showPlayer -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            PlayerScreen(vm, host, onConnect = connect, onPiano = openPiano, onBack = { showPlayer = false })
+        }
+        showSettings -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                if (showAbout) AboutScreen(vm) { showAbout = false }
+                else SettingsScreen(vm, host, onConnect = connect, onAbout = { showAbout = true }) { showSettings = false }
+            }
+        }
+        else -> AppShell(
+            place = place,
+            onPlace = goTo,
+            showNavigation = !(place == Place.LIVE && rhythmRunning),
+            miniPlayer = if (place != Place.LIVE && (player.loaded != null || player.loadingId != null)) {
+                { MiniPlayer(vm, onPiano = openPiano, onShowPlayer = { showPlayer = true }) }
+            } else null,
+        ) {
+            saved.SaveableStateProvider(place.name) {
+                when (place) {
+                    Place.HOME -> HomeScreen(
+                        vm, onPiano = openPiano, onSettings = settings, onOpen = open, onOpenLesson = openLesson,
+                        onRhythm = { goTo(Place.LIVE); vm.stopPlaybackAndStartRhythm() },
+                        onLibrary = { vm.updateFilter(it); goTo(Place.LIBRARY) },
+                        onLearn = { goTo(Place.LEARN) },
+                        onLearnFavorites = { vm.openLearnFavorites(); goTo(Place.LEARN) },
+                    )
+                    Place.LIBRARY -> LibraryScreen(
+                        vm, onPiano = openPiano, onSettings = settings, onOpen = open, onOpenLesson = openLesson,
+                        onPlayAll = { pieces, shuffle, title -> vm.playAll(pieces, shuffle, title); showPlayer = true },
+                        onOpenFile = { openDocument.launch(arrayOf("audio/midi", "audio/x-midi", "audio/mid", "application/x-midi", "application/octet-stream")) },
+                        onLearnWithQuery = { vm.openLearnWithQuery(it); goTo(Place.LEARN) },
+                        onLearnFavorites = { vm.openLearnFavorites(it); goTo(Place.LEARN) },
+                    )
+                    Place.LEARN -> LearnScreen(vm, onPiano = openPiano, onSettings = settings, onConnect = connect, onOpen = openLesson)
+                    Place.LIVE -> LiveScreen(vm, onPiano = openPiano, onSettings = settings)
+                }
+            }
+        }
     }
+    if (showPiano) ConnectionSheet(vm, onConnect = connect) { showPiano = false }
 }

@@ -2,6 +2,16 @@ package com.alittlewin.pianolink.library
 
 import android.content.Context
 import androidx.core.content.edit
+import com.alittlewin.pianolink.learn.RhythmSettings
+
+/** App appearance; [SYSTEM] follows the device. */
+enum class ThemeMode(val key: String, val label: String) {
+    SYSTEM("system", "Theo máy"), LIGHT("light", "Sáng"), DARK("dark", "Tối");
+
+    companion object {
+        fun of(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
 
 /** Small per-device preferences: favorites, recently opened pieces and view options. */
 class LibraryPrefs(context: Context) {
@@ -46,11 +56,40 @@ class LibraryPrefs(context: Context) {
         get() = prefs.getBoolean(LIVE_FULL, false)
         set(value) { prefs.edit { putBoolean(LIVE_FULL, value) } }
 
+    // Keys below were added with UI v3. Older versions ignore them.
+    var themeMode: ThemeMode
+        get() = ThemeMode.of(prefs.getString(THEME, null))
+        set(value) { prefs.edit { putString(THEME, value.key) } }
+
+    /** Last rhythm practice settings, or null before the first change. */
+    fun rhythm(): RhythmSettings? {
+        if (!prefs.contains(RHYTHM_BPM)) return null
+        val default = RhythmSettings()
+        return RhythmSettings(
+            bpm = prefs.getInt(RHYTHM_BPM, default.bpm),
+            beats = prefs.getInt(RHYTHM_BEATS, default.beats),
+            piano = prefs.getFloat(RHYTHM_PIANO, default.piano),
+            click = prefs.getFloat(RHYTHM_CLICK, default.click),
+        )
+    }
+
+    fun setRhythm(value: RhythmSettings) = prefs.edit {
+        putInt(RHYTHM_BPM, value.bpm)
+        putInt(RHYTHM_BEATS, value.beats)
+        putFloat(RHYTHM_PIANO, value.piano)
+        putFloat(RHYTHM_CLICK, value.click)
+    }
+
     var askedNotifications: Boolean
         get() = prefs.getBoolean(ASKED_NOTIFICATIONS, false)
         set(value) { prefs.edit().putBoolean(ASKED_NOTIFICATIONS, value).apply() }
 
     private companion object {
+        const val THEME = "theme_mode"
+        const val RHYTHM_BPM = "rhythm_bpm"
+        const val RHYTHM_BEATS = "rhythm_beats"
+        const val RHYTHM_PIANO = "rhythm_piano"
+        const val RHYTHM_CLICK = "rhythm_click"
         const val ASKED_NOTIFICATIONS = "asked_notifications"
         const val LIVE_FULL = "live_full_keyboard"
         const val FAVORITES = "favorites"

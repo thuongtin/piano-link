@@ -30,7 +30,7 @@ Hệ thống gồm hai nửa tách biệt:
 | Một định danh nốt duy nhất | Pipeline lấy mọi nốt có thời điểm từ Verovio (`renderToMIDI`, `renderToTimemap`) trên chính bản nhạc sẽ được vẽ. Id nốt theo dòng Humdrum nên không đổi khi đổi bố cục. |
 | Đồng hồ phát tách khỏi UI | `PlaybackController` chạy trên `HandlerThread` riêng, dùng đồng hồ đơn điệu. UI chỉ nhận `LiveFrame` khoảng 30 Hz. |
 | Chỉ gửi nhóm message an toàn | `Performance` là danh sách bất biến chỉ có Note On, Note Off và CC 64, 66, 67. Phần còn lại bị bỏ và đếm trong `droppedMessages`. |
-| Không giành quyền của app khác | Chỉ dùng thiết bị đã kết nối hoặc đã bond; không scan, không pair, không tạo bond. |
+| Không giành quyền của app khác | Ưu tiên thiết bị đã kết nối hoặc đã bond; chỉ quét (6 giây) và ghép đôi khi người dùng bấm, không hủy ghép đôi, không bật tắt Bluetooth. |
 | Mọi thứ chạy ngoại tuyến | Verovio là WASM nằm trong assets; WebView chặn mọi request ngoài asset loader. |
 
 ## 3. Ứng dụng Android
@@ -40,7 +40,7 @@ Hệ thống gồm hai nửa tách biệt:
 | Gói | Vai trò |
 |---|---|
 | `app/` | `PianoViewModel` (trung tâm trạng thái, sở hữu transport và controller, phát `LiveFrame`), `PlaybackService` (foreground service), `PlaybackBridge` (đồng bộ trạng thái giữa ViewModel và service), `LoadedPiece`, `NoteTimeline` |
-| `ui/` | Compose: `LibraryScreen`, `PlayerScreen`, `LiveScreen`, `LearnScreen`, `LessonUi`, `PracticeUi`, `AboutScreen`, `PianoVisuals` (bàn phím, piano roll), `ScoreWebHost` (WebView) |
+| `ui/` | Compose: `AppShell` (điều hướng), `HomeScreen`, `LibraryScreen`, `PlayerScreen`, `LiveScreen`, `LearnScreen`, `LessonUi`, `PracticeUi`, `SettingsScreen`, `AboutScreen`, `ConnectionSheet`, `RhythmBar`, `PianoVisuals` (bàn phím, piano roll), `ScoreWebHost` (WebView) |
 | `library/` | `CatalogLoader`, `LibraryFilter`, `LibraryPrefs`, `UserLibrary` (MIDI do người dùng thêm) |
 | `score/` | `Performance` (danh sách sự kiện phát), `PlnFile` (đọc định dạng `.pln`, xem [FORMAT-PLN.md](FORMAT-PLN.md)) |
 | `midi/` | `MidiFile` (parser MIDI chịu lỗi, có test fuzz) |
