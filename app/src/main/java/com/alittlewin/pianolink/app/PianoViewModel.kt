@@ -521,7 +521,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     fun pairConnectedPiano() {
         val state = _connection.value
         if (!state.ready || state.bonded || state.pairing) return
-        transport.requestPairing()
+        // Pairing holds back every MIDI write, so nothing may be sounding or scheduled meanwhile.
+        cancelRun()
+        cancelGap(releaseHold = true)
+        controller.pauseAndDrain(transport::requestPairing)
     }
     /** Stops waiting in-app for an opt-in pairing attempt while keeping TX note playback active. */
     fun cancelPianoPairing() {
@@ -919,6 +922,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissResume() = _player.update { it.copy(resumedFromUs = null) }
 
     private fun ensureReady(): Boolean {
+        if (transport.isReady() && _connection.value.pairing) {
+            _player.update { it.copy(status = "Đang ghép đôi với đàn · chờ xong rồi phát") }
+            return false
+        }
         if (transport.isReady()) return true
         _player.update { it.copy(status = "Chưa kết nối đàn · đang thử kết nối lại") }
         reconnectForUserAction()
@@ -1255,6 +1262,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         if (!_connection.value.ready) {
             reconnectForUserAction()
             _latencyTest.value = LatencyTest(failed = "Chưa kết nối đàn. Chờ kết nối xong rồi bấm Đo lại.")
+            return
+        }
+        if (_connection.value.pairing) {
+            _latencyTest.value = LatencyTest(failed = "Đang ghép đôi với đàn. Chờ xong rồi bấm Đo lại.")
             return
         }
         cancelGap(releaseHold = true)
