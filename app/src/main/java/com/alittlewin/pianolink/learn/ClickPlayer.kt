@@ -7,9 +7,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
 
 /**
  * Metronome click on this device's speaker (media volume). Nothing is sent to the piano:
@@ -47,7 +44,7 @@ class ClickPlayer {
     private fun fire(accent: Boolean) {
         if (failed) return
         try {
-            if (strong == null) { strong = build(1760.0, 0.9); weak = build(1175.0, 0.6) }
+            if (strong == null) { strong = build(true); weak = build(false) }
             val track = (if (accent) strong else weak) ?: return
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
             track.reloadStaticData()
@@ -60,17 +57,13 @@ class ClickPlayer {
     }
 
     /** A short decaying sine: clear on small speakers, soft enough next to the piano. */
-    private fun build(hz: Double, gain: Double): AudioTrack {
-        val frames = RATE * LENGTH_MS / 1000
-        val pcm = ShortArray(frames) { i ->
-            val t = i.toDouble() / RATE
-            val attack = minOf(1.0, i / (RATE * 0.001))
-            (sin(2 * PI * hz * t) * exp(-t * 90) * attack * gain * Short.MAX_VALUE).toInt().toShort()
-        }
+    private fun build(accent: Boolean): AudioTrack {
+        val pcm = LocalClick.samples(accent)
+        val frames = pcm.size
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(LocalClick.RATE)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(frames * 2)
@@ -80,8 +73,4 @@ class ClickPlayer {
         return track
     }
 
-    private companion object {
-        const val RATE = 48_000
-        const val LENGTH_MS = 45
-    }
 }

@@ -8,6 +8,7 @@ Từ thư mục gốc của repo (cần JDK 17 và Node):
 
 ```sh
 ./tests/playback/run.sh    # PlaybackController, BleMidiCodec, MidiFile, luyện tập, khóa học
+./tests/transport/run.sh   # BluetoothMidiTransport: discovery, write-with-response, callback, timeout, ngắt kết nối
 ./tests/midi/run.sh        # parser MIDI (có fuzz) và kiểm tra tài nguyên MIDI
 ./tests/sysex/run.sh       # khung SysEx Roland, checksum, ghép packet
 ./tests/input/run.sh       # Đàn trực tiếp: phím, pedal, tên hợp âm
@@ -32,6 +33,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 | Bộ | Phạm vi |
 |---|---|
 | `tests/playback` | Điều khiển phát theo đồng hồ ảo: mốc timestamp 0, 127, 128, 8191, 8192; mọi họ status; dữ liệu hỏng; dọn nốt khi dừng, mất kết nối, hết bài; hạn mức dọn 4096; chấm điểm luyện tập; `PracticeMarks` (18 kiểm tra); khóa học và sao |
+| `tests/transport` | `BluetoothMidiTransport` thật trên Android BLE stub đồng hồ ảo: phân biệt thiếu service/characteristic/properties, retry discovery giới hạn, `onServiceChanged`, chọn `WRITE_TYPE_NO_RESPONSE` vs `WRITE_TYPE_DEFAULT`, thứ tự callback, timeout ghi 2,5 giây, ngắt kết nối giữa lượt ghi và nối lại |
 | `tests/midi` | `MidiFile` với dữ liệu hỏng và fuzz; `verify-assets.js` kiểm tra các MIDI đóng gói |
 | `tests/sysex` | `encodeSysEx`, `SysExAssembler`, checksum, chia packet RQ1 |
 | `tests/input` | `LiveInput` (giữ phím, Vang, Giữ, Mềm, CC 120 và 123, lịch sử 12 giây), `ChordName` |

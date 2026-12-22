@@ -1,7 +1,9 @@
 package com.alittlewin.pianolink.app
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import android.net.Uri
 import android.os.SystemClock
@@ -9,6 +11,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alittlewin.pianolink.BluetoothMidiTransport
+import com.alittlewin.pianolink.MasterVolumeSync
 import com.alittlewin.pianolink.PlaybackController
 import com.alittlewin.pianolink.RolandParam
 import com.alittlewin.pianolink.input.LiveInput
@@ -24,6 +27,8 @@ import com.alittlewin.pianolink.learn.LessonEntry
 import com.alittlewin.pianolink.learn.LessonRef
 import com.alittlewin.pianolink.learn.LessonStep
 import com.alittlewin.pianolink.learn.LessonSteps
+import com.alittlewin.pianolink.learn.RhythmPractice
+import com.alittlewin.pianolink.learn.RhythmGate
 import com.alittlewin.pianolink.learn.Metronome
 import com.alittlewin.pianolink.learn.Review
 import com.alittlewin.pianolink.learn.Stage
@@ -47,6 +52,7 @@ import com.alittlewin.pianolink.ui.subtitle
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,7 +73,11 @@ enum class TransportMode { IDLE, PLAYING, PAUSED }
 data class ConnectionState(
     val text: String = "Đang kiểm tra kết nối FP-30…",
     val ready: Boolean = false,
+    val bonded: Boolean = false,
+    val pairing: Boolean = false,
+    val pairingNotice: String? = null,
     val connecting: Boolean = false,
+    val scanning: Boolean = false,
     val needsPermission: Boolean = false,
 )
 
@@ -175,8 +185,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     val player: StateFlow<PlayerState> = _player.asStateFlow()
     private val _pianoVolume = MutableStateFlow(PianoVolume())
     val pianoVolume: StateFlow<PianoVolume> = _pianoVolume.asStateFlow()
-    private var volumeJob: Job? = null
-    @Volatile private var volumeTarget = -1
+    private val volumeEditSeq = AtomicLong(0L)
     private val _live = MutableStateFlow(LiveFrame.EMPTY)
     val live: StateFlow<LiveFrame> = _live.asStateFlow()
 
@@ -250,6 +259,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     val lessonAward: StateFlow<LessonAward?> = _lessonAward.asStateFlow()
     val lastLessonId: String? get() = activeLearnProgress().lastLesson
     private val click = ClickPlayer()
+    val rhythmPractice = RhythmPractice(app)
     /** Free metronome on this device's speaker; independent of the piano. */
     val metronome = Metronome(click)
     private val _countIn = MutableStateFlow<CountIn?>(null)
@@ -286,17 +296,34 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     private var gapToken = 0L
     private var lastSaveNanos = 0L
 
-    private val transport = BluetoothMidiTransport(app, object : BluetoothMidiTransport.Listener {
+    private val transport: BluetoothMidiTransport = BluetoothMidiTransport(app, object : BluetoothMidiTransport.Listener {
         override fun onState(state: String, ready: Boolean) {
             val wasReady = _connection.value.ready
-            _connection.value = ConnectionState(state, ready, connecting = !ready && state.startsWith("Đang"))
+            rhythmPractice.setMidiReady(ready)
+            val scanningNow = !ready && transport.isScanning()
+            val connectingNow = !ready && (transport.isConnecting() || state.startsWith("Đang"))
+            _connection.value = ConnectionState(
+                text = state,
+                ready = ready,
+                bonded = ready && transport.isBonded(),
+                pairing = ready && transport.isPairing(),
+                pairingNotice = if (ready) transport.pairingNotice() else null,
+                connecting = connectingNow,
+                scanning = scanningNow,
+            )
+            volumeSync.onConnectionChanged(ready)
             if (ready && !wasReady) controller.connectionReady()
             if (!ready) {
-                if (wasReady) cancelGap(releaseHold = true)
-                _pianoVolume.value = PianoVolume(); _pianoMetronome.value = PianoMetronome(); releaseInput()
+                if (wasReady) {
+                    cancelGap(releaseHold = true)
+                    // Non-error reconnect transition (e.g. post-bond GATT drop) skips onError(); pause controller cleanly.
+                    if (connectingNow) controller.connectionLost()
+                }
+                _pianoMetronome.value = PianoMetronome(); releaseInput()
             }
         }
         override fun onChannelMessage(status: Int, data1: Int, data2: Int) {
+            rhythmPractice.midi(status, data1, data2)
             // Only the user's keys are graded; the piano never receives anything for this.
             if (status and 0xf0 == 0x90 && data2 > 0 && (practiceSession != null || probing)) {
                 controller.keyPlayed(data1, SystemClock.elapsedRealtimeNanos())
@@ -316,23 +343,36 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         }
         override fun onParam(address: Int, value: Int) {
             when (address) {
-                // While the user drags, the slider owns the value; echoes would make it jump back.
-                RolandParam.MASTER_VOLUME -> if (volumeJob?.isActive != true) _pianoVolume.update { it.copy(value = value) }
-                RolandParam.MASTER_VOLUME_LIMIT -> _pianoVolume.update { it.copy(limit = value) }
+                RolandParam.MASTER_VOLUME, RolandParam.MASTER_VOLUME_LIMIT -> volumeSync.onParam(address, value)
                 RolandParam.METRONOME_STATUS -> _pianoMetronome.update { it.copy(on = value == 1) }
                 RolandParam.TEMPO -> if (value in 10..500) _pianoMetronome.update { it.copy(tempo = value) }
                 RolandParam.METRONOME_VOLUME -> if (value in 0..RolandParam.METRONOME_VOLUME_MAX) _pianoMetronome.update { it.copy(volume = value) }
             }
         }
         override fun onError(message: String) {
+            rhythmPractice.setMidiReady(false)
             cancelGap(releaseHold = true)
-            _connection.value = ConnectionState(message, ready = false)
-            _pianoVolume.value = PianoVolume()
+            _connection.value = ConnectionState(
+                text = message,
+                ready = false,
+                needsPermission = message.contains("quyền", ignoreCase = true),
+            )
+            volumeSync.onConnectionChanged(false)
             _pianoMetronome.value = PianoMetronome()
             releaseInput()
             controller.connectionLost()
         }
     })
+
+    private val volumeSync: MasterVolumeSync = MasterVolumeSync(transport) { value, limit, appliedSeq ->
+        if (appliedSeq < 0L) {
+            _pianoVolume.value = PianoVolume()
+        } else if (appliedSeq == volumeEditSeq.get()) {
+            _pianoVolume.value = PianoVolume(value = value, limit = limit)
+        } else {
+            _pianoVolume.update { it.copy(limit = limit) }
+        }
+    }
 
     private val controller: PlaybackController = PlaybackController(transport, object : PlaybackController.Listener {
         override fun onPlayback(state: String, playing: Boolean, positionMicros: Long, durationMicros: Long) {
@@ -380,7 +420,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             }
             _player.update { it.copy(mode = mode, status = state) }
             publish(position, mode == TransportMode.PLAYING)
-            if (mode == TransportMode.PLAYING) scheduleClicks(position)
+            if (mode == TransportMode.PLAYING) {
+                rhythmPractice.stop()
+                scheduleClicks(position)
+            }
             else if (previous == TransportMode.PLAYING) { clickPositionUs = -1; click.cancel() }
             if (mode == TransportMode.PLAYING) synchronized(gapLock) { holdBackground = false }
             val serviceRunning = syncBackground(position)
@@ -420,14 +463,16 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         }
     })
 
+    private val bridgeCommands = object : PlaybackBridge.Commands {
+        override fun playPause() = this@PianoViewModel.playPause()
+        override fun pause() = this@PianoViewModel.pauseIfPlaying()
+        override fun stop() = this@PianoViewModel.stop()
+        override fun seekTo(positionUs: Long) = this@PianoViewModel.seekTo(positionUs)
+        override fun skipNext() = this@PianoViewModel.skipNext()
+    }
+
     init {
-        PlaybackBridge.commands = object : PlaybackBridge.Commands {
-            override fun playPause() = this@PianoViewModel.playPause()
-            override fun pause() = this@PianoViewModel.pauseIfPlaying()
-            override fun stop() = this@PianoViewModel.stop()
-            override fun seekTo(positionUs: Long) = this@PianoViewModel.seekTo(positionUs)
-            override fun skipNext() = this@PianoViewModel.skipNext()
-        }
+        PlaybackBridge.commands = bridgeCommands
         controller.setInputLatencyMs(profiles.inputLatencyMs)
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { CatalogLoader.load(app.assets) } }
@@ -441,33 +486,68 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Connection ----
     fun connect() {
-        _connection.update { it.copy(connecting = true, needsPermission = false) }
+        if (transport.isReady() || transport.isScanning()) return
+        _connection.update { it.copy(connecting = true, scanning = false, needsPermission = false) }
         transport.connectExisting()
     }
+    /** User-initiated foreground connect: tries existing FP-30 first, then runs one bounded BLE-MIDI scan. */
+    fun connectWithScan() {
+        if (transport.isReady() || transport.isScanning()) return
+        _connection.update { it.copy(connecting = true, needsPermission = false) }
+        transport.connectWithScan()
+    }
+    fun connectAfterPermission(canConnect: Boolean, canScan: Boolean) {
+        when {
+            !canConnect -> permissionDenied()
+            canScan -> connectWithScan()
+            else -> {
+                if (transport.isReady() || transport.isScanning()) return
+                _connection.update { it.copy(connecting = true, scanning = false, needsPermission = false) }
+                transport.connectExistingWithoutScanPermission()
+            }
+        }
+    }
+    /** User-initiated reconnect (e.g. Play while disconnected): allows bounded scan when already granted. */
+    private fun reconnectForUserAction() {
+        val app = getApplication<Application>()
+        val canConnect = app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val canScan = app.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        connectAfterPermission(canConnect = canConnect, canScan = canScan)
+    }
+    fun cancelScan() {
+        transport.cancelScan()
+    }
+    /** Opt-in BLE-MIDI pairing on the currently connected unbonded FP-30; uses Android's standard OS dialog. */
+    fun pairConnectedPiano() {
+        val state = _connection.value
+        if (!state.ready || state.bonded || state.pairing) return
+        transport.requestPairing()
+    }
+    /** Stops waiting in-app for an opt-in pairing attempt while keeping TX note playback active. */
+    fun cancelPianoPairing() {
+        transport.cancelPairing()
+    }
     fun permissionDenied() {
-        _connection.value = ConnectionState("Cần quyền Thiết bị ở gần để dùng FP-30 đã ghép đôi.", ready = false, needsPermission = true)
+        _connection.value = ConnectionState("Cần quyền Thiết bị ở gần để kết nối FP-30.", ready = false, needsPermission = true)
     }
 
     /**
-     * User-driven master volume change. Sends at most one DT1 per 80 ms while dragging
-     * and always finishes with the last value; nothing is sent without this call.
+     * User-driven master volume change. Sends at most one DT1 per 80 ms while dragging,
+     * always finishes with the last value, and confirms by reading back; nothing is sent without this call.
      */
     fun setPianoVolume(value: Int) {
-        if (!_connection.value.ready || _pianoVolume.value.value == null) return
+        val current = _pianoVolume.value.value
+        if (!_connection.value.ready || current == null) return
         val v = value.coerceIn(0, RolandParam.VOLUME_MAX)
+        if (v == current) return
+        val seq = volumeEditSeq.incrementAndGet()
         _pianoVolume.update { it.copy(value = v) }
-        volumeTarget = v
-        if (volumeJob?.isActive == true) return
-        volumeJob = viewModelScope.launch {
-            var sent = -1
-            while (sent != volumeTarget) {
-                sent = volumeTarget
-                transport.writeMasterVolume(sent)
-                delay(80)
-            }
-            delay(250)
-            transport.requestMasterVolume() // confirm what the piano actually applied
-        }
+        volumeSync.setUserVolume(v, seq)
+    }
+
+    /** Re-reads the FP-30's current master volume (and limit if unknown) via whitelisted RQ1 (optionally preceded by CONNECTION=1). */
+    fun refreshPianoVolume(announceConnection: Boolean = false, forceAnnounce: Boolean = false) {
+        if (_connection.value.ready) volumeSync.refresh(announceConnection, forceAnnounce)
     }
 
     /** Keys can not be known to be held once the link is gone. Runs on the MIDI thread (listener callbacks). */
@@ -721,10 +801,12 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         _practiceSummary.value = null
         historyPieceId = piece.id
         _practiceHistory.value = history.list(piece.id)
-        // The idle report of this stop may arrive after the reset below; it must not touch prefs.
-        activeId = null
-        forgetOnIdle = false
-        rewindOnIdle = true
+        // The idle report of this stop may arrive after the reset below; serialize on the MIDI thread.
+        controller.onMidiThread {
+            activeId = null
+            forgetOnIdle = false
+            rewindOnIdle = true
+        }
         controller.stop()
         cueUs = 0; lastPositionUs = 0
         _player.update { it.copy(loadingId = piece.id, error = null, loop = null, loopStartUs = null) }
@@ -757,7 +839,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
                 applyPlaybackOptions(loaded)
                 publish(cueUs, false)
                 if (autoplay) {
-                    if (_queue.value?.currentId == piece.id) {
+                    if (_queue.value?.currentId == piece.id && transport.isReady()) {
                         playPause()
                         // Not connected: playback did not start, so nothing keeps the service alive.
                         if (_player.value.mode == TransportMode.IDLE && !transport.isReady()) releaseBackgroundHold()
@@ -792,6 +874,14 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         controller.setLoop(-1, -1)
     }
 
+    fun startRhythmPractice() {
+        if (!RhythmGate.canStart(_player.value.mode == TransportMode.IDLE, _countIn.value != null)) return
+        metronome.stop()
+        rhythmPractice.start()
+        // Playback callbacks can race the user action on the MIDI thread.
+        if (_player.value.mode != TransportMode.IDLE) rhythmPractice.stop()
+    }
+
     // ---- Transport ----
     fun playPause() {
         // Play during the count-in cancels the run instead of starting a second one.
@@ -801,12 +891,18 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         val loaded = s.loaded ?: run { releaseBackgroundHold(); return }
         when (s.mode) {
             TransportMode.PLAYING -> controller.pause()
-            TransportMode.PAUSED -> if (ensureReady()) { activeId = loaded.piece.id; controller.resume() }
+            TransportMode.PAUSED -> if (ensureReady()) {
+                val id = loaded.piece.id
+                controller.onMidiThread { activeId = id; rewindOnIdle = false; forgetOnIdle = false }
+                controller.resume()
+            }
             TransportMode.IDLE -> if (ensureReady()) {
                 metronome.stop() // the piece has its own beat; two clicks at once only confuse
-                activeId = loaded.piece.id
+                val id = loaded.piece.id
+                val startAt = cueUs
                 _player.update { it.copy(resumedFromUs = null) }
-                controller.play(loaded.performance, cueUs)
+                controller.onMidiThread { activeId = id; rewindOnIdle = false; forgetOnIdle = false }
+                controller.play(loaded.performance, startAt)
             } else {
                 releaseBackgroundHold()
             }
@@ -825,16 +921,18 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     private fun ensureReady(): Boolean {
         if (transport.isReady()) return true
         _player.update { it.copy(status = "Chưa kết nối đàn · đang thử kết nối lại") }
-        connect()
+        reconnectForUserAction()
         return false
     }
 
     fun stop() {
         cancelRun()
         cancelGap(releaseHold = true)
-        rewindOnIdle = true; forgetOnIdle = true; cueUs = 0; lastPositionUs = 0
+        cueUs = 0; lastPositionUs = 0
         _player.value.loaded?.let { prefs.setPosition(it.piece.id, 0) }
         _player.update { it.copy(resumedFromUs = null) }
+        if (_player.value.mode == TransportMode.IDLE) publish(0, false)
+        controller.onMidiThread { rewindOnIdle = true; forgetOnIdle = true }
         controller.stop()
     }
 
@@ -1155,7 +1253,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!_connection.value.ready) {
-            connect()
+            reconnectForUserAction()
             _latencyTest.value = LatencyTest(failed = "Chưa kết nối đàn. Chờ kết nối xong rồi bấm Đo lại.")
             return
         }
@@ -1232,7 +1330,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
             _player.update { it.copy(practice = null, resumedFromUs = null) }
             controller.setMutedParts(muteMask())
             if (_player.value.mode != TransportMode.IDLE) {
-                rewindOnIdle = true; forgetOnIdle = true
+                controller.onMidiThread { rewindOnIdle = true; forgetOnIdle = true }
                 controller.stop()
                 withTimeoutOrNull(STOP_TIMEOUT_MS) { _player.first { it.mode == TransportMode.IDLE } } ?: return@launch
                 delay(40) // let the idle report finish publishing its position
@@ -1259,6 +1357,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         val start = SystemClock.elapsedRealtime()
         for (b in 1..beats) {
             _countIn.value = CountIn(b, beats)
+            if (b == 1) rhythmPractice.stop()
             click.play(accent = b == 1)
             delay((start + b * beatMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         }
@@ -1347,8 +1446,10 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { delay(300); transport.requestMetronome() }
     }
 
-    /** The activity left the screen: the free metronome and a pending count-in must not keep clicking. */
+    /** The activity left the screen: stop any foreground BLE scan, free metronome, and pending count-in. */
     fun onHidden() {
+        rhythmPractice.stop()
+        transport.cancelScan()
         metronome.stop()
         cancelRun()
     }
@@ -1404,10 +1505,13 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         cancelGap(releaseHold = false)
         synchronized(gapLock) { holdBackground = false }
-        PlaybackBridge.commands = null
-        PlaybackBridge.publish(null)
+        if (PlaybackBridge.commands === bridgeCommands) {
+            PlaybackBridge.commands = null
+            PlaybackBridge.publish(null)
+        }
         metronome.stop()
         click.release()
+        rhythmPractice.release()
         controller.shutdown(transport::close)
         super.onCleared()
     }

@@ -257,7 +257,7 @@ public final class PlaybackController {
         if (running || paused) finish("Đã dừng", false);
         if (!transport.isReady()) { listener.onPlayback("Chưa kết nối đàn", false, 0, next.durationUs); return; }
         if (!transport.isDrained()) {
-            long token = generation;
+            long token = ++generation;
             handler.postDelayed(() -> { if (token == generation) start(next, startUs); }, 25);
             return;
         }
@@ -331,7 +331,11 @@ public final class PlaybackController {
         long target = clampPosition(positionUs);
         if (paused) {
             pausedAtUs = target;
-            listener.onPlayback(STATE_PAUSED, false, target, performance.durationUs);
+            if (practice != null) {
+                practice.seek(target);
+                listener.onPractice(practice, false, target);
+            }
+            listener.onPlayback(transport.isReady() ? STATE_PAUSED : STATE_INTERRUPTED, false, target, performance.durationUs);
             listener.onPaused(target, performance.durationUs);
             return;
         }

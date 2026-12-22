@@ -141,7 +141,7 @@ public final class BleMidiCodec {
             return i;
         }
 
-        private void reset() { buffer.reset(); inSysEx = false; overflow = false; }
+        public void reset() { buffer.reset(); inSysEx = false; overflow = false; }
     }
 
     /**

@@ -67,17 +67,36 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
     val view = LocalView.current
     val context = view.context
 
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val connectPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.connect() else vm.permissionDenied()
     }
-    val connect = {
+    val userConnectPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val canConnect = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val canScan = context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        vm.connectAfterPermission(canConnect = canConnect, canScan = canScan)
+    }
+    // Startup only checks existing bonded/connected FP-30; never scans automatically.
+    val autoConnect = {
         if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) vm.connect()
-        else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        else connectPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+    // User-initiated foreground connect may run one bounded BLE-MIDI scan when BLUETOOTH_SCAN is granted.
+    val connect = {
+        val missing = buildList {
+            if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+        }
+        if (missing.isEmpty()) vm.connectWithScan()
+        else userConnectPermissions.launch(missing.toTypedArray())
     }
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { vm.importDocument(uri); playerReturnScreen = Screen.LIBRARY; screen = Screen.PLAYER }
     }
-    LaunchedEffect(Unit) { connect() }
+    LaunchedEffect(Unit) { autoConnect() }
 
     // Background playback shows a media notification; ask once, the first time something plays.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -96,7 +115,14 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
 
     // Return to whichever screen opened the player (Learn vs Library, including course search results).
     val leavePlayer = { screen = playerReturnScreen }
-    BackHandler(enabled = screen != Screen.LIBRARY) { if (screen == Screen.PLAYER) leavePlayer() else screen = Screen.LIBRARY }
+    val leaveLive = { vm.rhythmPractice.stop(); screen = Screen.LIBRARY }
+    BackHandler(enabled = screen != Screen.LIBRARY) {
+        when (screen) {
+            Screen.PLAYER -> leavePlayer()
+            Screen.LIVE -> leaveLive()
+            else -> screen = Screen.LIBRARY
+        }
+    }
 
     when (screen) {
         Screen.LIBRARY -> LibraryScreen(
@@ -121,6 +147,6 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
             onBack = { screen = Screen.LIBRARY },
         )
         Screen.ABOUT -> AboutScreen(vm = vm, onBack = { screen = Screen.LIBRARY })
-        Screen.LIVE -> LiveScreen(vm = vm, onConnect = connect, onBack = { screen = Screen.LIBRARY })
+        Screen.LIVE -> LiveScreen(vm = vm, onConnect = connect, onBack = leaveLive)
     }
 }

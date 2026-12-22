@@ -113,8 +113,10 @@ public final class ScorePlaybackTest {
         velocityScale();
         pedalChase();
         switchPiece();
+        stopThenImmediatePlaySuppressesStaleIdle();
+        pausedSeekUpdatesPractice();
         corpusThroughput();
-        System.out.println("PASS " + checks + " assertions; PLN reader, policy and 11 player scenarios");
+        System.out.println("PASS " + checks + " assertions; PLN reader, policy and 13 player scenarios");
     }
 
     private static void packets() {
@@ -350,6 +352,46 @@ public final class ScorePlaybackTest {
         check(next > release, "New piece starts after cleanup drained");
         check(count(s.sent(), 0x90, 62) == 0, "Old piece stops scheduling");
         silent(s.transport.acknowledged, "switch");
+    }
+
+    private static void stopThenImmediatePlaySuppressesStaleIdle() throws Exception {
+        Session s = new Session();
+        s.transport.callbackDelay = 50;
+        s.player.play(scale(), 0);
+        s.at(600);
+        // Stop begins async cleanup drain; before drain completes, play a new piece (like load(autoplay=true) or Stop->Play).
+        s.player.stop();
+        s.at(605);
+        int statesBeforePlay = s.states.size();
+        s.player.play(new Pln().note(0, 300, 74, 70, 0).performance(), 0);
+        s.at(610);
+        s.at(2000);
+        boolean sawStaleStopAfterPlay = false;
+        for (int i = statesBeforePlay; i < s.states.size(); i++) {
+            if ("Đã dừng".equals(s.states.get(i))) sawStaleStopAfterPlay = true;
+        }
+        check(!sawStaleStopAfterPlay, "Stale stop IDLE must not fire after new play took ownership");
+        int release = firstIndex(s.sent(), 0x80, 61, 0), next = firstIndex(s.sent(), 0x90, 74, 0);
+        check(release >= 0 && next > release, "New piece starts after stop cleanup drained");
+        silent(s.transport.acknowledged, "stopThenImmediatePlay");
+    }
+
+    private static void pausedSeekUpdatesPractice() throws Exception {
+        Performance perf = scale();
+        com.alittlewin.pianolink.practice.PracticeSession ps =
+                new com.alittlewin.pianolink.practice.PracticeSession(perf, 1, com.alittlewin.pianolink.practice.PracticeSession.MODE_WAIT);
+        Session s = new Session();
+        s.player.setPractice(ps);
+        s.player.play(perf, 0);
+        s.at(200);
+        s.player.pause();
+        s.at(250);
+        // Seek while paused to 2.0 s (note index 4 = pitch 64 on part 0 at t=2.0s)
+        s.player.seek(2_000_000);
+        s.at(260);
+        check(ps.gateUs() == 2_000_000L, "Paused seek advances practice gate to 2.0s");
+        s.player.stop();
+        s.at(1000);
     }
 
     /**
