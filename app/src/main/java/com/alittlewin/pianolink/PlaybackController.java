@@ -75,6 +75,8 @@ public final class PlaybackController {
     private int index;
     private long lastProgressNanos;
     private long generation;
+    /** Generation of a start still waiting for the previous releases to drain; -1 when none was. */
+    private long pendingStart = -1;
     private Runnable onStopped;
     /** Practice grading; in wait mode its gate holds the clock until the chord is played. */
     private PracticeSession practice;
@@ -109,6 +111,24 @@ public final class PlaybackController {
         handler.post(() -> { onStopped = afterDrain; finish("Đã dừng", false); });
     }
     public void pause() { handler.post(this::pauseNow); }
+    /**
+     * Pauses any piece or delay test, waits until every release reached the piano, then runs
+     * [then] on the MIDI thread. Dropped when the link is lost first.
+     */
+    public void pauseAndDrain(Runnable then) {
+        handler.post(() -> {
+            if (probe != null) endProbe(probeToken, false);
+            drainThen(then);
+        });
+    }
+    private void drainThen(Runnable then) {
+        if (!transport.isReady()) return;
+        pauseNow();
+        // A start waiting for the same drain would begin right after [then]: end it instead.
+        if (pendingStart == generation) finish("Đã dừng", false);
+        if (transport.isDrained()) then.run();
+        else handler.postDelayed(() -> drainThen(then), 25);
+    }
     public void resume() { handler.post(this::resumeNow); }
     public void seek(long positionUs) { handler.post(() -> seekNow(positionUs)); }
     public void setSpeed(int permille) {
@@ -257,7 +277,8 @@ public final class PlaybackController {
         if (running || paused) finish("Đã dừng", false);
         if (!transport.isReady()) { listener.onPlayback("Chưa kết nối đàn", false, 0, next.durationUs); return; }
         if (!transport.isDrained()) {
-            long token = generation;
+            long token = ++generation;
+            pendingStart = token;
             handler.postDelayed(() -> { if (token == generation) start(next, startUs); }, 25);
             return;
         }
@@ -331,7 +352,11 @@ public final class PlaybackController {
         long target = clampPosition(positionUs);
         if (paused) {
             pausedAtUs = target;
-            listener.onPlayback(STATE_PAUSED, false, target, performance.durationUs);
+            if (practice != null) {
+                practice.seek(target);
+                listener.onPractice(practice, false, target);
+            }
+            listener.onPlayback(transport.isReady() ? STATE_PAUSED : STATE_INTERRUPTED, false, target, performance.durationUs);
             listener.onPaused(target, performance.durationUs);
             return;
         }

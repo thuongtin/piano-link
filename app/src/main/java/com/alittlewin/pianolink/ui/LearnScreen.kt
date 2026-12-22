@@ -174,7 +174,7 @@ fun LearnScreen(vm: PianoViewModel, onConnect: () -> Unit, onOpen: (Lesson) -> U
                     }
                 },
                 actions = {
-                    ConnectionChip(connection, onConnect)
+                    ConnectionChip(connection, onConnect, onCancel = vm::cancelScan)
                     IconButton(onClick = { showMetronome = true }) { Icon(MetronomeIcon, "Máy đếm nhịp") }
                 },
             )

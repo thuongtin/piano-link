@@ -47,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -97,6 +98,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.PlaybackController
 import com.alittlewin.pianolink.RolandParam
+import com.alittlewin.pianolink.app.ConnectionState
 import com.alittlewin.pianolink.app.HAND_LEFT
 import com.alittlewin.pianolink.library.UserLibrary
 import com.alittlewin.pianolink.app.HAND_RIGHT
@@ -107,6 +109,7 @@ import com.alittlewin.pianolink.app.PlayQueue
 import com.alittlewin.pianolink.app.PlayerState
 import com.alittlewin.pianolink.app.TransportMode
 import com.alittlewin.pianolink.practice.PracticeResult
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private enum class View { SHEET, ROLL }
@@ -264,7 +267,7 @@ fun PlayerScreen(vm: PianoViewModel, host: ScoreWebHost, onConnect: () -> Unit, 
                     targets = if (reading) emptyList() else practice?.expected.orEmpty(),
                     timeline = if (exercise && !reading) loaded.timeline else null,
                     fingerOf = if (exercise && !reading) lesson!!.lesson::finger else null, lit = !reading)
-                Controls(vm, player, loaded, connection.ready, connection.text, onConnect, compact, wide) { showSettings = true }
+                Controls(vm, player, loaded, connection, onConnect, vm::cancelScan, compact, wide) { showSettings = true }
             }
         }
     }
@@ -417,9 +420,9 @@ private fun Controls(
     vm: PianoViewModel,
     player: PlayerState,
     loaded: LoadedPiece,
-    ready: Boolean,
-    connectionText: String,
+    connection: ConnectionState,
     onConnect: () -> Unit,
+    onCancelScan: () -> Unit,
     compact: Boolean,
     wide: Boolean,
     onSettings: () -> Unit,
@@ -427,7 +430,7 @@ private fun Controls(
     val live by vm.live.collectAsStateWithLifecycle()
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 4.dp)) {
-            if (!compact) NoticeLine(player, ready, connectionText, onConnect, Modifier.fillMaxWidth())
+            if (!compact) NoticeLine(player, connection, onConnect, onCancelScan, Modifier.fillMaxWidth())
             PositionRow(vm, loaded, live.positionUs, live.measure)
             when {
                 compact -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -435,7 +438,7 @@ private fun Controls(
                     Spacer(Modifier.width(12.dp))
                     HandsAndSpeed(vm, player, loaded, onSettings)
                     Spacer(Modifier.width(12.dp))
-                    NoticeLine(player, ready, connectionText, onConnect, Modifier.weight(1f))
+                    NoticeLine(player, connection, onConnect, onCancelScan, Modifier.weight(1f))
                 }
                 // Tablet: hands on the left, transport in the middle, speed on the right, one row.
                 wide -> Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -461,11 +464,17 @@ private fun Controls(
 private val ROUTINE_STATUS = setOf("", "Đang phát trên FP-30", PlaybackController.STATE_PAUSED, "Đã dừng", "Đã phát xong",
     "Sẵn sàng · âm thanh phát trên đàn")
 
-/** Only what needs attention: a connection problem (with Kết nối), a playback error, the loop state. */
+/** Only what needs attention: a connection problem (with Kết nối / Hủy quét), a playback error, the loop state. */
 @Composable
-private fun NoticeLine(player: PlayerState, ready: Boolean, connectionText: String, onConnect: () -> Unit, modifier: Modifier) {
+private fun NoticeLine(
+    player: PlayerState,
+    connection: ConnectionState,
+    onConnect: () -> Unit,
+    onCancelScan: () -> Unit,
+    modifier: Modifier,
+) {
     val problem = when {
-        !ready -> connectionText
+        !connection.ready -> connection.text
         player.status !in ROUTINE_STATUS -> player.status
         else -> null
     }
@@ -475,7 +484,13 @@ private fun NoticeLine(player: PlayerState, ready: Boolean, connectionText: Stri
         Text(problem.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
         loopTag?.let { Tag(it, strong = true) }
-        if (!ready) TextButton(onClick = onConnect) { Text("Kết nối") }
+        when {
+            connection.ready -> Unit
+            connection.scanning -> TextButton(onClick = onCancelScan) { Text("Hủy quét") }
+            else -> TextButton(onClick = onConnect, enabled = !connection.connecting) {
+                Text(if (connection.connecting) "Đang nối" else "Kết nối")
+            }
+        }
     }
 }
 
@@ -585,13 +600,59 @@ private fun SettingsSheet(vm: PianoViewModel, host: ScoreWebHost, player: Player
     var velocity by remember(player.velocityPercent) { mutableFloatStateOf(player.velocityPercent.toFloat()) }
     val pianoVolume by vm.pianoVolume.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
+    var volumeReadStalled by remember { mutableStateOf(false) }
+    var volumeRefreshAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pianoVolume.value) {
+        if (pianoVolume.value != null) volumeReadStalled = false
+    }
+    LaunchedEffect(connection.ready, connection.bonded, connection.pairing, volumeRefreshAttempt) {
+        if (!connection.ready || connection.pairing) {
+            volumeReadStalled = false
+            return@LaunchedEffect
+        }
+        volumeReadStalled = false
+        val manualRetry = volumeRefreshAttempt > 0
+        if (!connection.bonded && !manualRetry) {
+            // Unbonded BLE-MIDI link: probe read-only RQ1 once without writing CONNECTION=1, then explain clearly.
+            vm.refreshPianoVolume(announceConnection = false, forceAnnounce = false)
+            if (vm.pianoVolume.value.value == null) {
+                delay(700)
+                if (vm.pianoVolume.value.value == null) volumeReadStalled = true
+            }
+            return@LaunchedEffect
+        }
+        vm.refreshPianoVolume(announceConnection = manualRetry, forceAnnounce = manualRetry)
+        if (vm.pianoVolume.value.value == null) {
+            delay(700)
+            if (vm.pianoVolume.value.value == null) {
+                vm.refreshPianoVolume(announceConnection = true, forceAnnounce = false)
+                delay(1000)
+                if (vm.pianoVolume.value.value == null) {
+                    vm.refreshPianoVolume(announceConnection = true, forceAnnounce = false)
+                    delay(1000)
+                    if (vm.pianoVolume.value.value == null) volumeReadStalled = true
+                }
+            }
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text("Cài đặt phát", style = MaterialTheme.typography.titleLarge)
             Text("Tốc độ và lực nhấn chỉ áp dụng trong ứng dụng. Riêng âm lượng đàn được gửi tới FP-30 khi bạn kéo thanh trượt; app không đổi âm sắc hay cài đặt khác.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            PianoVolumeRow(pianoVolume, connection.ready, vm::setPianoVolume)
+            PianoVolumeRow(
+                volume = pianoVolume,
+                ready = connection.ready,
+                bonded = connection.bonded,
+                pairing = connection.pairing,
+                pairingNotice = connection.pairingNotice,
+                readStalled = volumeReadStalled,
+                onPair = vm::pairConnectedPiano,
+                onCancelPair = vm::cancelPianoPairing,
+                onRetryRead = { volumeReadStalled = false; volumeRefreshAttempt++ },
+                onChange = vm::setPianoVolume,
+            )
 
             Label("Tốc độ: ${(speed * 100).roundToInt()}%")
             Slider(
@@ -653,14 +714,28 @@ private fun SettingsSheet(vm: PianoViewModel, host: ScoreWebHost, player: Player
 }
 
 @Composable
-fun PianoVolumeRow(volume: PianoVolume, ready: Boolean, onChange: (Int) -> Unit) {
+fun PianoVolumeRow(
+    volume: PianoVolume,
+    ready: Boolean,
+    bonded: Boolean = true,
+    pairing: Boolean = false,
+    pairingNotice: String? = null,
+    readStalled: Boolean = false,
+    onPair: () -> Unit = {},
+    onCancelPair: () -> Unit = {},
+    onRetryRead: () -> Unit = {},
+    onChange: (Int) -> Unit,
+) {
     val current = volume.value
     Label(if (current == null) "Âm lượng đàn" else "Âm lượng đàn: $current")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(
             value = (current ?: 0).toFloat(),
-            onValueChange = { onChange(it.roundToInt()) },
+            onValueChange = {
+                val next = it.roundToInt()
+                if (next != current) onChange(next)
+            },
             valueRange = 0f..RolandParam.VOLUME_MAX.toFloat(),
             enabled = ready && current != null,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = "Âm lượng đàn" },
@@ -669,11 +744,34 @@ fun PianoVolumeRow(volume: PianoVolume, ready: Boolean, onChange: (Int) -> Unit)
     }
     val note = when {
         !ready -> "Nối FP-30 để chỉnh âm lượng."
+        pairing -> pairingNotice ?: "Đang mở hộp thoại ghép đôi Bluetooth của Android cho FP-30…"
+        current == null && !bonded && pairingNotice != null -> pairingNotice
+        current == null && readStalled && !bonded ->
+            "FP-30 đang nối chưa ghép đôi: phát nhạc vẫn chạy, nhưng đàn cần ghép đôi BLE-MIDI (qua hộp thoại Android) để gửi lại mức âm lượng."
+        current == null && readStalled -> "FP-30 chưa phản hồi mức âm lượng hiện tại."
         current == null -> "Đang đọc âm lượng hiện tại từ đàn…"
         volume.limit != null && volume.limit < 4 -> "Đàn đang giới hạn âm lượng ở ${(volume.limit + 1) * 20}% (cài trên đàn)."
         else -> "Giống thanh Master Volume trong app Roland; đổi ngay trên đàn."
     }
-    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (pairing) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (ready && current == null && !pairing && readStalled) {
+            TextButton(onClick = onRetryRead) { Text("Đọc lại") }
+        }
+    }
+    if (ready && current == null && !bonded) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pairing) {
+                OutlinedButton(onClick = onCancelPair) { Text("Hủy chờ") }
+            } else {
+                FilledTonalButton(onClick = onPair) { Text("Ghép đôi BLE-MIDI") }
+            }
+        }
+    }
 }
 
 @Composable

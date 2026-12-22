@@ -130,6 +130,50 @@ public final class RolandParam {
         return new Reply(address, data);
     }
 
+    /**
+     * Parses a DT1 reply from the piano and extracts every whitelisted readable
+     * parameter inside it. Handles both single-parameter replies (e.g. RQ1 01000213)
+     * and multi-byte block replies (e.g. 01000200.. containing master volume and limit).
+     */
+    public static java.util.List<Reply> parseReadable(byte[] sysex) {
+        Reply root = parse(sysex);
+        if (root == null) return java.util.Collections.emptyList();
+        java.util.List<Reply> out = new java.util.ArrayList<>(2);
+        int i = 0;
+        while (i < root.data.length) {
+            int addr = offsetAddress(root.address, i);
+            if (addr < 0) break;
+            if (isReadable(addr)) {
+                int size = sizeOf(addr);
+                if (i + size > root.data.length) break;
+                byte[] slice = new byte[size];
+                System.arraycopy(root.data, i, slice, 0, size);
+                out.add(new Reply(addr, slice));
+                i += size;
+            } else {
+                i++;
+            }
+        }
+        return out;
+    }
+
+    /** Advances a 4-byte 7-bit Roland address by {@code offset} bytes; -1 on overflow. */
+    private static int offsetAddress(int base, int offset) {
+        if (offset == 0) return base;
+        int b0 = (base & 0x7f) + offset;
+        int c0 = b0 >>> 7;
+        b0 &= 0x7f;
+        int b1 = ((base >>> 8) & 0x7f) + c0;
+        int c1 = b1 >>> 7;
+        b1 &= 0x7f;
+        int b2 = ((base >>> 16) & 0x7f) + c1;
+        int c2 = b2 >>> 7;
+        b2 &= 0x7f;
+        int b3 = ((base >>> 24) & 0x7f) + c2;
+        if (b3 > 0x7f) return -1;
+        return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
+    }
+
     /** Identity Reply check: F0 7E dev 06 02 41 ... F7 (manufacturer Roland). */
     public static boolean isRolandIdentityReply(byte[] sysex) {
         return sysex != null && sysex.length >= 7 && (sysex[0] & 0xff) == 0xf0 && sysex[1] == 0x7e

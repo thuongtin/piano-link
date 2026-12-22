@@ -205,7 +205,7 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    ConnectionChip(connection, onConnect)
+                    ConnectionChip(connection, onConnect, onCancel = vm::cancelScan)
                     // Wide screens have room for the label; phones get the icon.
                     val roomy = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
                     if (roomy) {
@@ -236,7 +236,7 @@ fun LibraryScreen(
                 },
             )
         },
-        bottomBar = { if (player.loaded != null || player.loadingId != null) MiniPlayer(vm, connection.ready, onConnect, onShowPlayer) },
+        bottomBar = { if (player.loaded != null || player.loadingId != null) MiniPlayer(vm, connection, onConnect, vm::cancelScan, onShowPlayer) },
     ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             // Tablets and landscape: search and the filter controls share one row, pieces in two columns.
@@ -509,22 +509,29 @@ private fun ComposerRow(all: List<Piece>, filter: LibraryFilter, vm: PianoViewMo
 }
 
 @Composable
-fun ConnectionChip(connection: ConnectionState, onConnect: () -> Unit) {
+fun ConnectionChip(connection: ConnectionState, onConnect: () -> Unit, onCancel: () -> Unit = {}) {
     val (icon, label) = when {
         connection.ready -> Icons.Rounded.BluetoothConnected to "FP-30"
+        connection.scanning -> Icons.Rounded.Bluetooth to "Đang quét"
         connection.connecting -> Icons.Rounded.Bluetooth to "Đang nối"
         else -> Icons.Rounded.BluetoothDisabled to "Chưa nối"
     }
     val color = when {
         connection.ready -> MaterialTheme.colorScheme.primary
-        connection.connecting -> MaterialTheme.colorScheme.onSurfaceVariant
+        connection.connecting || connection.scanning -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.error
     }
     AssistChip(
-        onClick = { if (!connection.ready) onConnect() },
+        onClick = {
+            when {
+                connection.ready -> Unit
+                connection.scanning -> onCancel()
+                !connection.connecting -> onConnect()
+            }
+        },
         label = { Text(label, maxLines = 1) },
         leadingIcon = {
-            if (connection.connecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (connection.connecting || connection.scanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else Icon(icon, null, Modifier.size(AssistChipDefaults.IconSize), tint = color)
         },
         modifier = Modifier.semantics { contentDescription = "Kết nối: ${connection.text}" },
@@ -613,7 +620,13 @@ fun Tag(text: String, strong: Boolean = false) {
 }
 
 @Composable
-private fun MiniPlayer(vm: PianoViewModel, ready: Boolean, onConnect: () -> Unit, onShowPlayer: () -> Unit) {
+private fun MiniPlayer(
+    vm: PianoViewModel,
+    connection: ConnectionState,
+    onConnect: () -> Unit,
+    onCancelScan: () -> Unit,
+    onShowPlayer: () -> Unit,
+) {
     val player by vm.player.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val loaded = player.loaded
@@ -641,8 +654,14 @@ private fun MiniPlayer(vm: PianoViewModel, ready: Boolean, onConnect: () -> Unit
                     )
                 }
                 // Without the piano there is nothing to play on: offer the connection instead of a dead Play button.
-                if (!ready && player.mode != TransportMode.PLAYING) {
-                    TextButton(onClick = onConnect) { Text("Kết nối") }
+                if (!connection.ready && player.mode != TransportMode.PLAYING) {
+                    if (connection.scanning) {
+                        TextButton(onClick = onCancelScan) { Text("Hủy quét") }
+                    } else {
+                        TextButton(onClick = onConnect, enabled = !connection.connecting) {
+                            Text(if (connection.connecting) "Đang nối" else "Kết nối")
+                        }
+                    }
                 } else {
                     IconButton(onClick = vm::playPause, enabled = loaded != null) {
                         if (player.mode == TransportMode.PLAYING) Icon(Icons.Rounded.Pause, "Tạm dừng")

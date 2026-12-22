@@ -112,6 +112,35 @@ public final class SysExTest {
         ok(BleMidiCodec.takePacket(q, 20).size() == 1 && q.isEmpty(), "note after SysEx");
         ok(throwsIae(() -> BleMidiCodec.encode(dt1, 0)), "channel path still rejects SysEx");
 
+        // Block DT1 replies (e.g. Roland app 01000200.. / 01000100.. reads): extract all whitelisted readable params.
+        byte[] block0200 = new byte[0x25];
+        block0200[0x13] = 57; // MASTER_VOLUME at 01000213
+        block0200[0x14] = 3;  // MASTER_VOLUME_LIMIT at 01000214
+        block0200[0x21] = 8;  // METRONOME_VOLUME at 01000221
+        List<RolandParam.Reply> parsed0200 = RolandParam.parseReadable(RolandParam.frame(RolandParam.CMD_DT1, 0x01000200, block0200));
+        ok(parsed0200.size() == 3, "01000200 block yields 3 whitelisted params");
+        ok(parsed0200.get(0).address == RolandParam.MASTER_VOLUME && parsed0200.get(0).value() == 57, "block MASTER_VOLUME");
+        ok(parsed0200.get(1).address == RolandParam.MASTER_VOLUME_LIMIT && parsed0200.get(1).value() == 3, "block MASTER_VOLUME_LIMIT");
+        ok(parsed0200.get(2).address == RolandParam.METRONOME_VOLUME && parsed0200.get(2).value() == 8, "block METRONOME_VOLUME");
+
+        byte[] block0100 = new byte[0x12];
+        block0100[0x08] = 1;  // TEMPO high byte (1*128 + 12 = 140)
+        block0100[0x09] = 12; // TEMPO low byte
+        block0100[0x0F] = 1;  // METRONOME_STATUS = on
+        List<RolandParam.Reply> parsed0100 = RolandParam.parseReadable(RolandParam.frame(RolandParam.CMD_DT1, 0x01000100, block0100));
+        ok(parsed0100.size() == 2, "01000100 block yields 2 whitelisted params");
+        ok(parsed0100.get(0).address == RolandParam.TEMPO && parsed0100.get(0).value() == 140, "block TEMPO 140");
+        ok(parsed0100.get(1).address == RolandParam.METRONOME_STATUS && parsed0100.get(1).value() == 1, "block METRONOME_STATUS");
+
+        // Bad checksum block yields empty; explicit SysExAssembler.reset() clears partial state.
+        byte[] badBlock = RolandParam.frame(RolandParam.CMD_DT1, 0x01000200, block0200);
+        badBlock[badBlock.length - 2] ^= 1;
+        ok(RolandParam.parseReadable(badBlock).isEmpty(), "bad checksum block rejected");
+        BleMidiCodec.SysExAssembler r = new BleMidiCodec.SysExAssembler();
+        ok(r.accept(new byte[] { (byte) 0x80, (byte) 0x81, (byte) 0xf0, 0x41, 0x10 }).isEmpty(), "partial SysEx buffered");
+        r.reset();
+        ok(r.accept(new byte[] { (byte) 0x80, 0x00, 0x00, (byte) 0x82, (byte) 0xf7 }).isEmpty(), "reset clears partial SysEx");
+
         System.out.println("PASS " + checks + " assertions; SysEx codec, RX assembler, Roland DT1/RQ1");
     }
 }

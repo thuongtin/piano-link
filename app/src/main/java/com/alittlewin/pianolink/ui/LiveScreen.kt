@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -37,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -76,6 +81,8 @@ private const val MIDDLE_C = 60
 fun LiveScreen(vm: PianoViewModel, onConnect: () -> Unit, onBack: () -> Unit) {
     val connection by vm.connection.collectAsStateWithLifecycle()
     val input by vm.input.collectAsStateWithLifecycle()
+    var rhythmExpanded by rememberSaveable { mutableStateOf(false) }
+    val toggleRhythm = { rhythmExpanded = !rhythmExpanded }
     var full by remember { mutableStateOf(vm.prefs.liveFullKeyboard) }
     // Auto range: starts at C2..C7 and widens to whole octaves around what was played.
     var autoLow by remember { mutableIntStateOf(36) }
@@ -104,7 +111,12 @@ fun LiveScreen(vm: PianoViewModel, onConnect: () -> Unit, onBack: () -> Unit) {
                     Column {
                         Text("Đàn trực tiếp", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (connection.ready) "Đang nghe FP-30 · không gửi gì tới đàn" else "Chưa nối FP-30 · không gửi gì tới đàn",
+                            when {
+                                connection.ready && connection.pairing -> "Đang ghép đôi BLE-MIDI cho FP-30…"
+                                connection.ready && !connection.bonded -> "Đã nối FP-30 (chưa ghép đôi) · có thể không nhận nốt từ đàn"
+                                connection.ready -> "Đang nghe FP-30 · không gửi gì tới đàn"
+                                else -> "Chưa nối FP-30 · không gửi gì tới đàn"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -126,18 +138,81 @@ fun LiveScreen(vm: PianoViewModel, onConnect: () -> Unit, onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().navigationBarsPadding()) {
-            if (!connection.ready) ConnectBanner(connection.text, connection.connecting, onConnect)
-            InfoPanel(input, connection.ready)
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize().navigationBarsPadding()) {
+            val rail = maxWidth >= 620.dp && (maxWidth > maxHeight || maxHeight < 480.dp)
+            val bodyHeight = maxHeight
+            val short = maxHeight < 520.dp
+            val keyboardHeight = if (short) 76.dp else if (full) 96.dp else 120.dp
             val background = MaterialTheme.colorScheme.surfaceContainerLowest
-            RisingNotes(input, layout, background, Modifier.weight(1f).fillMaxWidth())
-            LiveKeyboard(input, layout, Modifier.fillMaxWidth().height(if (full) 96.dp else 120.dp))
+
+            val connectionControls: @Composable () -> Unit = {
+                if (!connection.ready) {
+                    ConnectBanner(connection.text, connection.connecting, connection.scanning, onConnect, vm::cancelScan)
+                } else if (!connection.bonded) {
+                    PairBanner(
+                        text = connection.pairingNotice
+                            ?: "FP-30 đang nối chưa ghép đôi. Cần ghép đôi BLE-MIDI để nhận phím.",
+                        pairing = connection.pairing,
+                        onPair = vm::pairConnectedPiano,
+                        onCancelPair = vm::cancelPianoPairing,
+                    )
+                }
+            }
+            if (rail) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(318.dp).fillMaxHeight().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp)) {
+                        RhythmPracticePanel(vm, rhythmExpanded, toggleRhythm, detailsHeight = if (short) 170.dp else 280.dp)
+                        connectionControls()
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (!short) InfoPanel(input, connection.ready)
+                        RisingNotes(input, layout, background, Modifier.weight(1f).fillMaxWidth())
+                        LiveKeyboard(input, layout, Modifier.fillMaxWidth().height(keyboardHeight))
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    // Constrain controls instead of allowing them to push the keyboard out of view.
+                    val panelLimit = (bodyHeight - keyboardHeight - 32.dp).coerceAtLeast(0.dp)
+                    Column(Modifier.heightIn(max = panelLimit).verticalScroll(rememberScrollState())) {
+                        RhythmPracticePanel(vm, rhythmExpanded, toggleRhythm, Modifier.padding(horizontal = 8.dp))
+                        connectionControls()
+                        if (!short) InfoPanel(input, connection.ready)
+                    }
+                    RisingNotes(input, layout, background, Modifier.weight(1f).fillMaxWidth())
+                    LiveKeyboard(input, layout, Modifier.fillMaxWidth().height(keyboardHeight))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ConnectBanner(text: String, connecting: Boolean, onConnect: () -> Unit) {
+private fun PairBanner(text: String, pairing: Boolean, onPair: () -> Unit, onCancelPair: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            if (pairing) {
+                FilledTonalButton(onClick = onCancelPair) { Text("Hủy chờ") }
+            } else {
+                FilledTonalButton(onClick = onPair) { Text("Ghép đôi BLE-MIDI") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectBanner(text: String, connecting: Boolean, scanning: Boolean, onConnect: () -> Unit, onCancel: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         shape = RoundedCornerShape(12.dp),
@@ -150,7 +225,11 @@ private fun ConnectBanner(text: String, connecting: Boolean, onConnect: () -> Un
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.weight(1f),
             )
-            FilledTonalButton(onClick = onConnect, enabled = !connecting) { Text(if (connecting) "Đang nối" else "Kết nối") }
+            if (scanning) {
+                FilledTonalButton(onClick = onCancel) { Text("Hủy quét") }
+            } else {
+                FilledTonalButton(onClick = onConnect, enabled = !connecting) { Text(if (connecting) "Đang nối" else "Kết nối") }
+            }
         }
     }
 }
@@ -197,8 +276,8 @@ private fun InfoPanel(input: LiveInput.Snapshot, ready: Boolean) {
             Spacer(Modifier.weight(1f))
             Text("Lực", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             Level(input.lastVelocity / 127f, Modifier.width(64.dp))
-            Text("${input.lastVelocity}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-                textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+            Text("${input.lastVelocity}/127", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.End)
         }
     }
 }
@@ -276,7 +355,7 @@ private fun LiveKeyboard(input: LiveInput.Snapshot, layout: KeyLayout, modifier:
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = Color(0xFF7A7A7A), fontSize = 9.sp)
     val white = Color(0xFFF7F5EF)
-    Canvas(modifier) {
+    Canvas(modifier.semantics { contentDescription = "Bàn phím piano" }) {
         drawKeys(layout, fill = { p ->
             when (input.state(p)) {
                 LiveInput.KEY_HELD -> lerp(white, handColor(p, hands), strength(input.velocity(p)))

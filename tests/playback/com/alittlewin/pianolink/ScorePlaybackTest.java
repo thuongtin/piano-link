@@ -113,8 +113,10 @@ public final class ScorePlaybackTest {
         velocityScale();
         pedalChase();
         switchPiece();
+        stopThenImmediatePlaySuppressesStaleIdle();
+        pausedSeekUpdatesPractice();
         corpusThroughput();
-        System.out.println("PASS " + checks + " assertions; PLN reader, policy and 11 player scenarios");
+        System.out.println("PASS " + checks + " assertions; PLN reader, policy and 13 player scenarios");
     }
 
     private static void packets() {
@@ -248,6 +250,31 @@ public final class ScorePlaybackTest {
         check(is(paused.sent().get(mark2), 0x90, 66) && paused.sentAt().get(mark2) == 1000, "Resume at 3.0 s plays the 3.0 s note immediately");
         paused.at(10000);
         silent(paused.transport.acknowledged, "paused seek");
+
+        // Pairing suspends MIDI writes: the held note must be released before it may begin.
+        Session pair = new Session();
+        pair.player.play(scale(), 0); pair.at(1200);
+        boolean[] ran = {false};
+        pair.player.pauseAndDrain(() -> {
+            ran[0] = true;
+            check(pair.transport.isDrained(), "Drained before the follow-up runs");
+            check(count(pair.sent(), 0x80, 62) == 1, "Held note released before the follow-up runs");
+        });
+        pair.at(5000);
+        check(ran[0] && pair.pausedAt == 1_200_000, "Pauses in place, then runs the follow-up");
+        silent(pair.transport.acknowledged, "pause and drain");
+
+        // Play pressed just before pairing, still waiting for an earlier write to be acknowledged.
+        Session early = new Session();
+        early.transport.callbackDelay = 106;
+        early.transport.send(b(0x80, 60, 0));
+        early.player.play(scale(), 0); early.at(10);
+        boolean[] began = {false};
+        early.player.pauseAndDrain(() -> began[0] = true);
+        early.at(5000);
+        check(began[0], "The follow-up runs after a pending start is dropped");
+        check(early.sent().stream().noneMatch(m -> (m[0] & 0xF0) == 0x90), "A pending start never plays into the pairing");
+        check(early.states.get(early.states.size() - 1).equals("Đã dừng"), "The dropped start is reported as stopped");
     }
 
     private static void speed() throws Exception {
@@ -350,6 +377,46 @@ public final class ScorePlaybackTest {
         check(next > release, "New piece starts after cleanup drained");
         check(count(s.sent(), 0x90, 62) == 0, "Old piece stops scheduling");
         silent(s.transport.acknowledged, "switch");
+    }
+
+    private static void stopThenImmediatePlaySuppressesStaleIdle() throws Exception {
+        Session s = new Session();
+        s.transport.callbackDelay = 50;
+        s.player.play(scale(), 0);
+        s.at(600);
+        // Stop begins async cleanup drain; before drain completes, play a new piece (like load(autoplay=true) or Stop->Play).
+        s.player.stop();
+        s.at(605);
+        int statesBeforePlay = s.states.size();
+        s.player.play(new Pln().note(0, 300, 74, 70, 0).performance(), 0);
+        s.at(610);
+        s.at(2000);
+        boolean sawStaleStopAfterPlay = false;
+        for (int i = statesBeforePlay; i < s.states.size(); i++) {
+            if ("Đã dừng".equals(s.states.get(i))) sawStaleStopAfterPlay = true;
+        }
+        check(!sawStaleStopAfterPlay, "Stale stop IDLE must not fire after new play took ownership");
+        int release = firstIndex(s.sent(), 0x80, 61, 0), next = firstIndex(s.sent(), 0x90, 74, 0);
+        check(release >= 0 && next > release, "New piece starts after stop cleanup drained");
+        silent(s.transport.acknowledged, "stopThenImmediatePlay");
+    }
+
+    private static void pausedSeekUpdatesPractice() throws Exception {
+        Performance perf = scale();
+        com.alittlewin.pianolink.practice.PracticeSession ps =
+                new com.alittlewin.pianolink.practice.PracticeSession(perf, 1, com.alittlewin.pianolink.practice.PracticeSession.MODE_WAIT);
+        Session s = new Session();
+        s.player.setPractice(ps);
+        s.player.play(perf, 0);
+        s.at(200);
+        s.player.pause();
+        s.at(250);
+        // Seek while paused to 2.0 s (note index 4 = pitch 64 on part 0 at t=2.0s)
+        s.player.seek(2_000_000);
+        s.at(260);
+        check(ps.gateUs() == 2_000_000L, "Paused seek advances practice gate to 2.0s");
+        s.player.stop();
+        s.at(1000);
     }
 
     /**
