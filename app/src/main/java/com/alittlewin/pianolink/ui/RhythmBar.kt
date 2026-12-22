@@ -77,7 +77,7 @@ internal fun RhythmBar(vm: PianoViewModel, modifier: Modifier = Modifier) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             val start = @Composable {
                 when {
-                    running -> FilledTonalButton(onClick = { rhythm.stop() }, modifier = Modifier.height(56.dp)) {
+                    running -> FilledTonalButton(onClick = vm::stopRhythmPractice, modifier = Modifier.height(56.dp)) {
                         Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(8.dp)); Text("Dừng nhịp", style = MaterialTheme.typography.titleSmall)
                     }
                     else -> Button(onClick = { if (canStart) vm.startRhythmPractice() else vm.stopPlaybackAndStartRhythm() }, modifier = Modifier.height(56.dp)) {

@@ -147,14 +147,16 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
         }
     }
 
-    DisposableEffect(player.mode, metronome.running) {
-        view.keepScreenOn = player.mode == TransportMode.PLAYING || metronome.running
+    // The only place that sets the flag: Live stays awake while watching or keeping the beat.
+    val live = place == Place.LIVE && !showPlayer && !showSettings
+    DisposableEffect(player.mode, metronome.running, live) {
+        view.keepScreenOn = player.mode == TransportMode.PLAYING || metronome.running || live
         onDispose { }
     }
 
     val rhythmRunning = rhythm == RhythmStatus.STARTING || rhythm == RhythmStatus.PLAYING
     val goTo = { target: Place ->
-        if (place == Place.LIVE && target != Place.LIVE) vm.rhythmPractice.stop()
+        if (place == Place.LIVE && target != Place.LIVE) vm.stopRhythmPractice()
         // Someone about to play the piano should not have the next queued piece start under their hands.
         if (target == Place.LIVE) vm.cancelQueueGap()
         place = target
@@ -174,7 +176,7 @@ private fun Root(vm: PianoViewModel, host: ScoreWebHost) {
             showAbout -> showAbout = false
             showSettings -> showSettings = false
             // The navigation is hidden while the beat runs: Back brings it back first.
-            place == Place.LIVE && rhythmRunning -> vm.rhythmPractice.stop()
+            place == Place.LIVE && rhythmRunning -> vm.stopRhythmPractice()
             else -> goTo(Place.HOME)
         }
     }

@@ -19,7 +19,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,11 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alittlewin.pianolink.app.PianoViewModel
-import com.alittlewin.pianolink.app.TransportMode
 
 private const val AUTO_LOW = 36
 private const val AUTO_HIGH = 96
@@ -60,12 +57,6 @@ fun LiveScreen(vm: PianoViewModel, onPiano: () -> Unit, onSettings: () -> Unit) 
     }
     val layout = remember(full, autoLow, autoHigh) { if (full) KeyLayout(21, 108) else KeyLayout(autoLow, autoHigh) }
 
-    // Keep the screen awake while watching; hand the flag back to the player when leaving.
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = vm.player.value.mode == TransportMode.PLAYING }
-    }
     val size = windowSize()
     val margin = size.margin
 

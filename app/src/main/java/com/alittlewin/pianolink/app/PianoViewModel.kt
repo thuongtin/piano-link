@@ -909,12 +909,22 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
         if (_player.value.mode != TransportMode.IDLE) rhythmPractice.stop()
     }
 
+    private var rhythmStart: Job? = null
+
+    /** Stops the rhythm, including a start still waiting for the piece to end. */
+    fun stopRhythmPractice() {
+        rhythmStart?.cancel()
+        rhythmStart = null
+        rhythmPractice.stop()
+    }
+
     /** "Dừng bài và bắt đầu": ends playback or the count-in, keeping the place in the piece, then starts the rhythm. */
     fun stopPlaybackAndStartRhythm() {
         cancelRun()
         cancelGap(releaseHold = true)
         clearQueue()
-        viewModelScope.launch {
+        rhythmStart?.cancel()
+        rhythmStart = viewModelScope.launch {
             if (_player.value.mode != TransportMode.IDLE) {
                 controller.stop()
                 withTimeoutOrNull(STOP_TIMEOUT_MS) { _player.first { it.mode == TransportMode.IDLE } } ?: return@launch
@@ -1497,7 +1507,7 @@ class PianoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The activity left the screen: stop any foreground BLE scan, free metronome, and pending count-in. */
     fun onHidden() {
-        rhythmPractice.stop()
+        stopRhythmPractice()
         transport.cancelScan()
         metronome.stop()
         cancelRun()
