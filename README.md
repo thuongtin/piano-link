@@ -25,6 +25,10 @@ Piano Link là ứng dụng Android phát nhạc lên đàn **Roland FP-30** qua
 
 ## Tính năng
 
+**Trang chủ và điều hướng**
+- Chơi tiếp bài đang dở, học tiếp bài kế, luyện theo nhịp và bài yêu thích ngay khi mở app; bốn nơi chính luôn cách nhau một chạm.
+- Giao diện sáng, tối hoặc theo máy; bố cục riêng cho ngang và dọc. Xem [docs/DESIGN-UI-V3.md](docs/DESIGN-UI-V3.md).
+
 **Thư viện**
 - Duyệt và tìm kiếm không dấu; lọc theo tác giả, giọng, độ dài, mật độ nốt, giấy phép, có bản nhạc hay không, yêu thích; 6 kiểu sắp xếp.
 - Danh sách phát: "Phát tất cả" và "Ngẫu nhiên" trên đúng tập bài đang lọc, tự chuyển bài.
@@ -78,7 +82,7 @@ Piano Link là ứng dụng Android phát nhạc lên đàn **Roland FP-30** qua
 
 - **Một nguồn sự thật cho nốt.** Mọi nốt có thời điểm đều do Verovio sinh ra từ chính bản nhạc đang hiển thị, nên bộ phát native và phần tô nốt trên sheet dùng chung một định danh nốt.
 - **Chỉ phát những gì an toàn.** Danh sách sự kiện phát chỉ chứa Note On, Note Off và CC 64, 66, 67. Program Change, Bank Select, volume và SysEx trong MIDI cộng đồng bị bỏ, nên một file MIDI lạ không đổi được âm sắc hay cài đặt của đàn.
-- **Không giành đàn của app khác.** Chỉ chọn thiết bị đã kết nối hoặc đã bond, không scan, không pair, không tạo bond.
+- **Không giành đàn của app khác.** Ưu tiên thiết bị đã kết nối hoặc đã ghép đôi. Chỉ quét BLE-MIDI một lượt ngắn (6 giây) và chỉ ghép đôi khi bạn bấm nút; hộp thoại ghép đôi do Android hiện và bạn xác nhận. App không tự hủy ghép đôi.
 
 Chi tiết ở [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -172,7 +176,7 @@ Kiểm thử trên đàn thật (ghi BLE, nghe tiếng đàn, luyện tập vớ
 
 Ứng dụng được thiết kế để không thay đổi cài đặt của đàn ngoài ý muốn:
 
-- Không scan, không pair, không tạo bond, không bật tắt Bluetooth, không ngắt app khác.
+- Chỉ quét BLE-MIDI một lượt ngắn (6 giây) và chỉ ghép đôi khi bạn bấm nút; hộp thoại ghép đôi do Android hiện và bạn xác nhận. Không hủy ghép đôi, không bật tắt Bluetooth, không ngắt app khác.
 - SysEx ghi duy nhất là Master Volume, và chỉ khi bạn kéo thanh trượt. Metronome của đàn chỉ được ghi khi bạn bấm điều khiển tương ứng, sau đó đọc lại để xác nhận.
 - MIDI cộng đồng không thể chèn Program Change, Bank Select, volume hay SysEx tới đàn.
 - Dừng, hết bài, mất Bluetooth hoặc đóng app đều nhả mọi nốt đang ngân và pedal. App không tự phát lại khi kết nối lại.

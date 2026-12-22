@@ -1,12 +1,14 @@
 # Piano Link
 
+Giao diện hiện tại: xem [DESIGN-UI-V3.md](DESIGN-UI-V3.md). Các mô tả bố cục cũ bên dưới chỉ còn giá trị cho phần kỹ thuật.
+
 App Android cá nhân phát nhạc cổ điển trên Roland FP-30 đã ghép đôi qua BLE-MIDI, có thư viện duyệt/lọc và bản nhạc hiển thị tay trái, tay phải theo thời gian thực. Không chỉnh package Roland, không unpair, không tạo bond, không reset adapter, không ép ngắt client khác.
 
 ## Kết nối và phát
 
 Chọn direct BLE-MIDI vì REA đã xác nhận characteristic và app Roland hiện dùng GATT riêng. Android MIDI API là lựa chọn khác nhưng không tái sử dụng được handle nội bộ của Roland. App đăng ký GATT client riêng trên thiết bị đã kết nối, Android quản lý liên kết vật lý dùng chung; khả năng cùng hoạt động được nghiệm thu bằng dump trước/sau, không mặc định là đã đạt.
 
-`BluetoothMidiTransport` (Java): chỉ quyền BLUETOOTH_CONNECT, chọn từ thiết bị đang kết nối hoặc đã bond, không scan. Write có queue tuần tự, timestamp 13-bit, timeout, lỗi rõ ràng; `BleMidiCodec.takePacket` gom nhiều message vào một packet 20 byte.
+`BluetoothMidiTransport` (Java): quyền BLUETOOTH_CONNECT và BLUETOOTH_SCAN (`neverForLocation`), ưu tiên thiết bị đang kết nối hoặc đã bond, chỉ quét và ghép đôi khi người dùng bấm. Write có queue tuần tự, timestamp 13-bit, timeout, lỗi rõ ràng; `BleMidiCodec.takePacket` gom nhiều message vào một packet 20 byte.
 
 `PlaybackController` (Java, HandlerThread, monotonic clock): play/pause/resume/seek, tốc độ 25-200%, lực nhấn 25-200%, tắt tay theo part, vòng lặp A-B, pedal bật/tắt. Stop gửi Note Off cho các nốt do app phát và nhả pedal ở các channel đã dùng. Không tự phát lại khi reconnect. Phát ở nền: `PlaybackService` (foreground service `mediaPlayback`) mirror trạng thái qua `PlaybackBridge`, có MediaSession + thông báo (Phát/Tạm dừng/Dừng), giữ partial wakelock khi đang phát vì `Handler` dùng uptime (ngưng khi máy ngủ sâu). Service tự dừng khi transport về IDLE (Stop, hết bài, mất Bluetooth); `onTaskRemoved` gọi Stop để nhả nốt và pedal. Nhớ vị trí theo từng bài (`LibraryPrefs`, file prefs `positions`): lưu khi tạm dừng, mỗi 5 giây khi đang phát, khi mất kết nối và khi chuyển sang bài khác; xóa khi bấm Stop hoặc nghe hết bài. Mở lại bài có vị trí cách đầu và cuối hơn 5 giây thì con trỏ đặt sẵn ở đó và hiện banner "Tiếp tục từ m:ss" kèm nút "Phát từ đầu".
 

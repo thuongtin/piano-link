@@ -44,6 +44,11 @@ class RhythmPractice(context: Context) {
     private val _settings = MutableStateFlow(RhythmSettings())
     val settings = _settings.asStateFlow()
 
+    /** Saved settings from the last session, clamped like user input. */
+    fun restore(saved: RhythmSettings) {
+        setBpm(saved.bpm); setBeats(saved.beats); setPiano(saved.piano); setClick(saved.click)
+    }
+
     fun setBpm(value: Int) = _settings.update { it.copy(bpm = value.coerceIn(Metronome.MIN_BPM, Metronome.MAX_BPM)) }
     fun setBeats(value: Int) = _settings.update { it.copy(beats = value.coerceIn(1, 6)) }
     fun setPiano(value: Float) = _settings.update { it.copy(piano = value.coerceIn(0f, 1f)) }

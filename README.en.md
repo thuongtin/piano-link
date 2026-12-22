@@ -10,6 +10,7 @@ It runs alongside the Roland Piano App rather than replacing it: Piano Link open
 
 ## Features
 
+- **Home**: resume the last piece, continue the course, start rhythm practice, and open favourites in one tap. Home, Library, Learn and Live are always reachable from the navigation; light, dark or follow-the-device theme.
 - **Library**: accent-insensitive search, filters (composer, key, length, note density, license, has score, favourites), 6 sort orders, "Play all" and "Shuffle" queues, import your own `.mid` files.
 - **Playback**: pause, seek, speed 25 to 200%, velocity 25 to 200%, per-hand mute, A-B loop, pedal on/off, background playback with a media notification, resume position per piece.
 - **Sheet music and piano roll**: engraved with [Verovio](https://www.verovio.org) (WebAssembly) inside a WebView; playing notes are tinted by hand and the sheet scrolls along. Tap a measure to seek.
@@ -57,7 +58,7 @@ The Java tests need no Android SDK or device. See [docs/TESTING.md](docs/TESTING
 
 ## Device safety
 
-Only Note On/Off and CC 64/66/67 are played. The only SysEx write is Master Volume (when you drag the slider) plus the connection command the Roland app also sends; the metronome is written only when you press a control, with a read-back. The app never scans, pairs, bonds, or toggles Bluetooth. Details: [docs/ROLAND-FP30.md](docs/ROLAND-FP30.md).
+Only Note On/Off and CC 64/66/67 are played. The only SysEx write is Master Volume (when you drag the slider) plus the connection command the Roland app also sends; the metronome is written only when you press a control, with a read-back. The app scans (one 6 second BLE-MIDI pass) and pairs only when you press the button, with Android's own dialog; it never removes a pairing or toggles Bluetooth. Details: [docs/ROLAND-FP30.md](docs/ROLAND-FP30.md).
 
 ## Music data and licenses
 

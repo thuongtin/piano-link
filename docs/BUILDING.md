@@ -62,7 +62,7 @@ adb -s <SERIAL> install -r app/build/outputs/apk/debug/app-debug.apk
 
 - Luôn dùng `adb -s <SERIAL>`, đặc biệt khi nhiều thiết bị đang kết nối.
 - Với kết nối không dây, serial và cổng thay đổi mỗi lần bật lại; hãy nhận dạng lại bằng `adb devices -l` thay vì dùng giá trị cũ.
-- Ghép đôi FP-30 trong cài đặt Bluetooth của Android trước. Piano Link không ghép đôi hộ.
+- Ghép đôi FP-30 trong cài đặt Bluetooth của Android, hoặc bấm **Kết nối** rồi **Ghép đôi** ngay trong app.
 
 ## 4. Pipeline kho nhạc
 

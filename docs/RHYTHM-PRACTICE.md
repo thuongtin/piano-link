@@ -1,6 +1,6 @@
 # Nghiệm thu Luyện theo nhịp
 
-**Đường vào:** Thư viện → Đàn trực tiếp → Luyện theo nhịp. Máy đếm nhịp dùng được khi chưa nối đàn. Để nhận phím, bấm **Kết nối** trên màn Đàn trực tiếp và dùng luồng hiện có. Dùng nút âm lượng vật lý để tự hạ tiếng đàn, không đổi thiết lập MIDI của đàn. Chọn loa Pad hoặc tai nghe có dây để đo; báo riêng nếu thử đầu ra Bluetooth.
+**Đường vào:** Trang chủ → thẻ Luyện theo nhịp (chạy luôn), hoặc Trực tiếp → **Bắt đầu** trên thanh nhịp. Máy đếm nhịp dùng được khi chưa nối đàn. Để nhận phím, bấm **Nối đàn** ở góc phải trên cùng và dùng luồng hiện có. Dùng nút âm lượng vật lý để tự hạ tiếng đàn, không đổi thiết lập MIDI của đàn. Chọn loa Pad hoặc tai nghe có dây để đo; báo riêng nếu thử đầu ra Bluetooth.
 
 ## Kiểm tra trên Xiaomi Pad Mini + FP-30
 

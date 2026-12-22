@@ -11,6 +11,7 @@ Từ thư mục gốc của repo (cần JDK 17 và Node):
 ./tests/transport/run.sh   # BluetoothMidiTransport: discovery, write-with-response, callback, timeout, ngắt kết nối
 ./tests/midi/run.sh        # parser MIDI (có fuzz) và kiểm tra tài nguyên MIDI
 ./tests/sysex/run.sh       # khung SysEx Roland, checksum, ghép packet
+./tests/rhythm/run.sh      # Luyện theo nhịp: đồng hồ, mixer, hàng đợi phiên
 ./tests/input/run.sh       # Đàn trực tiếp: phím, pedal, tên hợp âm
 
 cd tools/score-pipeline

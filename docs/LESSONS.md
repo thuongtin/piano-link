@@ -66,3 +66,9 @@ Ghi lại các lỗi đã gặp để lần sau không lặp lại.
 - Nguyên nhân 2: chữ hợp âm vẽ bằng font `Times` (serif hệ thống), không có U+266D/U+266F. Sửa: `plainChordAccidentals()` trong `score.js` đổi ♭/♯ thành b/# trong `<harm>` trước `loadData`.
 - Cách kiểm tra không cần thiết bị: render SVG bằng Verovio trong Node, rút `<text>`/`<tspan>` và `font-family`, đối chiếu cmap font (fontTools) với font kéo từ `/system/fonts` của máy. Quét 761 bài: 98 ký tự khác ASCII, chỉ `⚠` (U+26A0, marker "problem" của Verovio trong 107 bài Chopin first edition) thiếu trong NotoSerif; 15 mã PUA SMuFL cần Leipzig nhúng (đã có trong font, đủ sau khi sửa CSP).
 - Không dùng `sed -i` kiểu GNU trên macOS (BSD sed lỗi, build no-op, cài lại bản cũ): sửa file bằng Python hoặc Edit rồi kiểm tra nội dung trong APK (`unzip -p`).
+
+## Kiểm giao diện trên emulator (2026-12-22)
+
+- Bản nhạc trong WebView vẽ hỏng (mất dòng kẻ, mảng đen) khi emulator dùng GPU phần mềm (`-gpu auto` không cửa sổ, lavapipe). Đây không phải lỗi app: chạy lại với `-gpu host` thì đúng.
+- `SegmentedButton` đo bề rộng tối thiểu theo từ dài nhất, nên nhãn hai từ ("Piano roll") bị cắt còn một từ khi chữ lớn. Đặt `softWrap = false` cho nhãn.
+- Kiểm header với chữ 1.3 và máy dọc: so bề rộng đã chia cho `fontScale`, không chỉ so bề rộng dp.

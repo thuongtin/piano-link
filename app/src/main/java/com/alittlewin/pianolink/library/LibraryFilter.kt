@@ -26,11 +26,13 @@ data class LibraryFilter(
     val collections: Set<LibraryCollection> = emptySet(),
     val sheetOnly: Boolean = false,
     val favoritesOnly: Boolean = false,
+    /** Only pieces opened lately, newest first whatever [sort] says. */
+    val recentOnly: Boolean = false,
     val sort: SortOrder = SortOrder.COMPOSER,
 ) {
     val activeCount: Int
         get() = composers.size + moods.size + collections.size + modes.size + durations.size + densities.size + licenses.size +
-            (if (sheetOnly) 1 else 0) + (if (favoritesOnly) 1 else 0)
+            (if (sheetOnly) 1 else 0) + (if (favoritesOnly) 1 else 0) + (if (recentOnly) 1 else 0)
 
     /** Whether [p] satisfies all metadata filters (everything except text query and piece-favorite state). */
     fun matchesMetadata(p: Piece): Boolean =
@@ -48,10 +50,11 @@ data class LibraryFilter(
         val filtered = all.filter { p ->
             words.all { p.searchText.contains(it) } &&
                 matchesMetadata(p) &&
-                (!favoritesOnly || p.id in favorites)
+                (!favoritesOnly || p.id in favorites) &&
+                (!recentOnly || p.id in recent)
         }
         val byTitle = compareBy<Piece, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.movement ?: "" }
-        return when (sort) {
+        return when (if (recentOnly) SortOrder.RECENT else sort) {
             SortOrder.COMPOSER -> filtered.sortedWith(compareBy<Piece> { it.composer }.then(naturalId))
             SortOrder.TITLE -> filtered.sortedWith(byTitle)
             SortOrder.SHORTEST -> filtered.sortedBy { it.durationMs }
