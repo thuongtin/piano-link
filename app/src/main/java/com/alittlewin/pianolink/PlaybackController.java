@@ -75,6 +75,8 @@ public final class PlaybackController {
     private int index;
     private long lastProgressNanos;
     private long generation;
+    /** Generation of a start still waiting for the previous releases to drain; -1 when none was. */
+    private long pendingStart = -1;
     private Runnable onStopped;
     /** Practice grading; in wait mode its gate holds the clock until the chord is played. */
     private PracticeSession practice;
@@ -121,7 +123,9 @@ public final class PlaybackController {
     }
     private void drainThen(Runnable then) {
         if (!transport.isReady()) return;
-        pauseNow(); // also catches a start that was itself waiting for the drain
+        pauseNow();
+        // A start waiting for the same drain would begin right after [then]: end it instead.
+        if (pendingStart == generation) finish("Đã dừng", false);
         if (transport.isDrained()) then.run();
         else handler.postDelayed(() -> drainThen(then), 25);
     }
@@ -274,6 +278,7 @@ public final class PlaybackController {
         if (!transport.isReady()) { listener.onPlayback("Chưa kết nối đàn", false, 0, next.durationUs); return; }
         if (!transport.isDrained()) {
             long token = ++generation;
+            pendingStart = token;
             handler.postDelayed(() -> { if (token == generation) start(next, startUs); }, 25);
             return;
         }

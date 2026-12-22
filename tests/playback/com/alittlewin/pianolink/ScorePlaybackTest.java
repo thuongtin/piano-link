@@ -263,6 +263,18 @@ public final class ScorePlaybackTest {
         pair.at(5000);
         check(ran[0] && pair.pausedAt == 1_200_000, "Pauses in place, then runs the follow-up");
         silent(pair.transport.acknowledged, "pause and drain");
+
+        // Play pressed just before pairing, still waiting for an earlier write to be acknowledged.
+        Session early = new Session();
+        early.transport.callbackDelay = 106;
+        early.transport.send(b(0x80, 60, 0));
+        early.player.play(scale(), 0); early.at(10);
+        boolean[] began = {false};
+        early.player.pauseAndDrain(() -> began[0] = true);
+        early.at(5000);
+        check(began[0], "The follow-up runs after a pending start is dropped");
+        check(early.sent().stream().noneMatch(m -> (m[0] & 0xF0) == 0x90), "A pending start never plays into the pairing");
+        check(early.states.get(early.states.size() - 1).equals("Đã dừng"), "The dropped start is reported as stopped");
     }
 
     private static void speed() throws Exception {
