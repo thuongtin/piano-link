@@ -24,7 +24,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -32,7 +31,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,7 +81,7 @@ fun PracticeSheet(
     var mode by rememberSaveable { mutableIntStateOf(current?.mode ?: PracticeSession.MODE_WAIT) }
     var hands by rememberSaveable { mutableIntStateOf(if (loaded.canSplitHands) current?.hands ?: RIGHT else 0b11) }
     var progressive by rememberSaveable { mutableStateOf(current?.progressive ?: false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Luyện tập", style = MaterialTheme.typography.titleLarge)
             Text("Bạn đàn trên FP-30, app nghe phím bạn bấm và chấm điểm. Tay còn lại do app phát trên đàn như bình thường.",

@@ -17,10 +17,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,7 +42,7 @@ internal fun PlaybackSettingsSheet(vm: PianoViewModel, host: ScoreWebHost, playe
     val loaded = player.loaded
     var speed by remember(player.speedPermille) { mutableFloatStateOf(player.speedPermille / 1000f) }
     var velocity by remember(player.velocityPercent) { mutableFloatStateOf(player.velocityPercent.toFloat()) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Cài đặt phát", style = MaterialTheme.typography.titleLarge)
 
