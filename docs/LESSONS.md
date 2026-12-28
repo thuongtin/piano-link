@@ -72,3 +72,12 @@ Ghi lại các lỗi đã gặp để lần sau không lặp lại.
 - Bản nhạc trong WebView vẽ hỏng (mất dòng kẻ, mảng đen) khi emulator dùng GPU phần mềm (`-gpu auto` không cửa sổ, lavapipe). Đây không phải lỗi app: chạy lại với `-gpu host` thì đúng.
 - `SegmentedButton` đo bề rộng tối thiểu theo từ dài nhất, nên nhãn hai từ ("Piano roll") bị cắt còn một từ khi chữ lớn. Đặt `softWrap = false` cho nhãn.
 - Kiểm header với chữ 1.3 và máy dọc: so bề rộng đã chia cho `fontScale`, không chỉ so bề rộng dp.
+
+## Bảng trượt tự dịch chuyển khi gần cao bằng màn hình (2026-12-28)
+
+- Triệu chứng: không ai chạm mà `ModalBottomSheet` vẫn tự di chuyển. Trên emulator tablet, đặt `wm size 2560x615` rồi mở bảng "Nối đàn": mép trên còn bò từ 19 px về 0 sau khi bảng đã mở được 2 giây.
+- Nguyên nhân: material3 1.4 mặc định cho `contentWindowInsets` cả cạnh Top, và lượng đệm Top phụ thuộc vị trí bảng. Đệm đổi thì chiều cao đổi, anchor đổi theo, vị trí lại đổi.
+- Cách sửa: mọi bảng đi qua `AppModalBottomSheet`. Nội dung chỉ nhận inset Bottom; inset Top đặt ở `modifier` của bảng, ngoài phần tính anchor. `tests/ui/run.sh` chặn gọi `ModalBottomSheet` trần.
+- Thay đổi nhìn thấy được: bảng cao nhất dừng ngay dưới thanh trạng thái thay vì kéo nền lên tới mép màn hình. Nội dung giữ nguyên vị trí.
+- Đo: `adb shell screenrecord` chỉ sinh khung khi màn hình đổi; tách khung bằng `ffmpeg -fps_mode passthrough` rồi tìm mép trên của bảng ở từng khung.
+

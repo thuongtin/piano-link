@@ -13,6 +13,7 @@ Từ thư mục gốc của repo (cần JDK 17 và Node):
 ./tests/sysex/run.sh       # khung SysEx Roland, checksum, ghép packet
 ./tests/rhythm/run.sh      # Luyện theo nhịp: đồng hồ, mixer, hàng đợi phiên
 ./tests/input/run.sh       # Đàn trực tiếp: phím, pedal, tên hợp âm
+./tests/ui/run.sh          # bảng trượt chỉ được đi qua AppModalBottomSheet
 
 cd tools/score-pipeline
 npm ci
@@ -38,6 +39,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 | `tests/midi` | `MidiFile` với dữ liệu hỏng và fuzz; `verify-assets.js` kiểm tra các MIDI đóng gói |
 | `tests/sysex` | `encodeSysEx`, `SysExAssembler`, checksum, chia packet RQ1 |
 | `tests/input` | `LiveInput` (giữ phím, Vang, Giữ, Mềm, CC 120 và 123, lịch sử 12 giây), `ChordName` |
+| `tests/ui` | Quét mã nguồn: không gọi `ModalBottomSheet` trần ngoài `AppModalBottomSheet` |
 | `tools/score-pipeline/test` | Hàm thư viện của pipeline và nội dung khóa học |
 
 ## 3. Giả định của test đồng hồ ảo

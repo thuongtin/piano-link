@@ -13,10 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +32,7 @@ import kotlinx.coroutines.flow.first
 internal fun InfoSheet(loaded: LoadedPiece, history: List<PracticeResult>, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     val piece = loaded.piece
     val uri = LocalUriHandler.current
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text(piece.title, style = MaterialTheme.typography.titleLarge)
             if (piece.subtitle().isNotEmpty()) Text(piece.subtitle(), style = MaterialTheme.typography.bodyMedium)

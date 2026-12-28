@@ -12,7 +12,7 @@ Cảm ơn bạn quan tâm. Vài quy ước ngắn để pull request dễ duyệ
 Xem [docs/BUILDING.md](docs/BUILDING.md) và [docs/TESTING.md](docs/TESTING.md). Trước khi gửi PR, chạy:
 
 ```sh
-./tests/playback/run.sh && ./tests/midi/run.sh && ./tests/sysex/run.sh && ./tests/input/run.sh
+./tests/playback/run.sh && ./tests/midi/run.sh && ./tests/sysex/run.sh && ./tests/input/run.sh && ./tests/ui/run.sh
 cd tools/score-pipeline && node --test test/lib.test.mjs test/lessons.test.mjs
 ./gradlew :app:assembleDebug :app:lintDebug
 ```

@@ -24,10 +24,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,7 +62,7 @@ internal fun FilterSheet(
     val composers = remember(all) { all.groupingBy { it.composer }.eachCount().entries.sortedByDescending { it.value } }
     val licenses = remember(all) { all.groupingBy { it.license }.eachCount().entries.sortedByDescending { it.value } }
     val modes = remember(all) { all.groupingBy { it.mode ?: "unknown" }.eachCount() }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Text("Bộ lọc", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
         // The sections scroll; the actions below stay on screen.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 8.dp)) {
@@ -132,7 +130,7 @@ internal fun FilterSheet(
 @Composable
 internal fun ComposerSheet(all: List<Piece>, filter: LibraryFilter, visibleCount: Int, vm: PianoViewModel, onDismiss: () -> Unit) {
     val composers = remember(all) { composerCounts(all) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Text("Tác giả", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             items(composers, key = { it.first }) { (name, count) ->

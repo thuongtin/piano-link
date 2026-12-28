@@ -12,12 +12,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +59,7 @@ internal fun QuickSwitchSheet(vm: PianoViewModel, onDismiss: () -> Unit) {
         (pinned + recentLessons).distinct().mapNotNull(byId::get)
     }
     val currentPiece = player.loaded?.piece?.id.takeIf { player.lesson == null }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppModalBottomSheet(onDismiss) {
         Text("Đổi bài nhanh", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
             SwitchTab.entries.forEachIndexed { i, t ->
